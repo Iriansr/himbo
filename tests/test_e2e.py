@@ -113,6 +113,11 @@ class E2E(unittest.TestCase):
         q = call["args"][call["args"].index("-p") + 1]
         self.assertEqual(q, "why would user1 fail on host1 with publickey?")
 
+    def test_dry_run_never_calls_the_local_agent(self):
+        r = self.env.himbo("run", "summarize the logs", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.env.dir / "agent.log").exists())
+
     def test_dry_run_keeps_mirror(self):
         r = self.env.himbo("run", "x", "-f", "app.py", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)

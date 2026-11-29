@@ -148,6 +148,9 @@ def cmd_run(cfg, a) -> int:
     for r in d.reasons:
         print(f"  - {r}", file=sys.stderr)
     if route == "local":
+        if a.dry_run:
+            print("himbo: dry run, the local agent was not called", file=sys.stderr)
+            return 0
         return _run_local(cfg, a, a.task)
 
     session = Session.create(cfg.path, cfg.dictionary_path,

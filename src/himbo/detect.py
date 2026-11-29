@@ -46,9 +46,20 @@ _IP4_SKIP = [
               "203.0.113.0/24", "198.18.0.0/15")
 ]
 
+# Well-known public resolvers: not identifying, and useful for Claude to see as they are.
+# Other public addresses ARE pseudonymized: your home IP or your VPS identify you.
+_PUBLIC_WELL_KNOWN = {
+    "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112",
+    "208.67.222.222", "208.67.220.220", "94.140.14.14", "94.140.15.15",
+    "2620:fe::fe", "2620:fe::9", "2606:4700:4700::1111", "2606:4700:4700::1001",
+    "2001:4860:4860::8888", "2001:4860:4860::8844",
+}
+# "user@domain" strings that are algorithm names, not emails (sk-ssh-ed25519@openssh.com...).
+_NOT_EMAIL_DOMAINS = ("@openssh.com", "@libssh.org")
+
 _OCTET = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
 _IP4_RE = re.compile(rf"(?<![\d.]){_OCTET}(?:\.{_OCTET}){{3}}(?!\.?\d)")
-_IP6_CAND_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+_IP6_CAND_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:]|\.\d)")
 _MAC_RE = re.compile(r"(?<![\w:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:-])")
 _EMAIL_RE = re.compile(r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])")
 
@@ -125,7 +136,25 @@ def _build_dict_re(terms: dict[str, list[str]]):
     return _build_dict_re_flat(entries)
 
 
+def _high_entropy(tok: str, cfg: "DetectorConfig", min_len: int | None = None) -> bool:
+    return (
+        len(tok) >= (min_len or cfg.entropy_min_length)
+        and shannon(tok) >= cfg.entropy_threshold
+        and bool(re.search(r"\d", tok))
+        and bool(re.search(r"[a-z]", tok))
+        and bool(re.search(r"[A-Z]", tok))
+    )
+
+
+def _looks_like_path(tok: str) -> bool:
+    """co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a... vs base64 like aGVsbG8/d29ybGQ+Zm9v..."""
+    segs = [s for s in tok.split("/") if s]
+    return len(segs) >= 2 and sum(1 for s in segs if re.search(r"[-_.]", s) or s.islower()) >= len(segs) // 2 + 1
+
+
 def _ip4_ok(value: str) -> bool:
+    if value in _PUBLIC_WELL_KNOWN:
+        return False
     addr = ipaddress.ip_address(value)
     return not any(addr in n for n in _IP4_SKIP)
 
@@ -135,10 +164,10 @@ def _ip6_ok(value: str) -> bool:
         addr = ipaddress.IPv6Address(value)
     except ValueError:
         return False
-    if addr.is_loopback or addr.is_unspecified or addr in PSEUDO_IP6_NET:
+    if addr.is_loopback or addr.is_unspecified or addr in PSEUDO_IP6_NET or str(addr) in _PUBLIC_WELL_KNOWN:
         return False
-    if addr.ipv4_mapped is not None:
-        return False
+    if addr.ipv4_mapped is not None or value.lower().startswith("::ffff:"):
+        return False  # IPv4-mapped (or its prefix, as in a regex like ::ffff:127\.)
     return True
 
 
@@ -160,21 +189,33 @@ def detect(text: str, cfg: DetectorConfig, extra_terms: dict[str, str] | None = 
             v = m.group("v")
             if v[0] in "${<%?*-:" or "example" in v.lower() or "(" in v:
                 continue
+            # A single short word is prose ("secretos: generados"), not a password.
+            if v.isalpha() and len(v) <= 12:
+                continue
+            # Code, not a value: password: this.config.get, token = dto.token, apiKey: opts?.[k]
+            if not re.search(r"\d", v) and (
+                re.search(r"[.?\[\]()<>/]", v) or re.search(r"[a-z][A-Z]", v) or "_" in v
+            ):
+                continue
             add(m.start("v"), m.end("v"), "secret")
     if cfg.detect_entropy:
         for m in _ENTROPY_CAND_RE.finditer(text):
             tok = m.group(0)
-            if (
-                len(tok) >= cfg.entropy_min_length
-                and shannon(tok) >= cfg.entropy_threshold
-                and re.search(r"\d", tok)
-                and re.search(r"[a-z]", tok)
-                and re.search(r"[A-Z]", tok)
-            ):
+            if "/" not in tok and _high_entropy(tok, cfg):
                 add(m.start(), m.end(), "secret")
+            elif "/" in tok and not _looks_like_path(tok) and _high_entropy(tok, cfg):
+                add(m.start(), m.end(), "secret")  # base64 with slashes
+            elif "/" in tok:
+                # A path or URL: judge each segment on its own (repo/model/revision...).
+                pos = m.start()
+                for seg in tok.split("/"):
+                    if _high_entropy(seg, cfg, min_len=min(24, cfg.entropy_min_length)):
+                        add(pos, pos + len(seg), "secret")
+                    pos += len(seg) + 1
     if cfg.detect_email:
         for m in _EMAIL_RE.finditer(text):
-            if not m.group(0).lower().endswith(PSEUDO_DOMAIN):
+            low = m.group(0).lower()
+            if not low.endswith(PSEUDO_DOMAIN) and not low.endswith(_NOT_EMAIL_DOMAINS):
                 add(m.start(), m.end(), "email")
     if cfg._host_re is not None:
         for m in cfg._host_re.finditer(text):

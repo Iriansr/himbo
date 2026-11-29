@@ -27,6 +27,28 @@ class DetectTest(unittest.TestCase):
                 "env ${API_KEY:?missing}, token = ${TOKEN}, password: <change-me>")
         self.assertEqual(kinds(text), [])
 
+    def test_false_positives_found_on_real_files(self):
+        text = ("PubkeyAcceptedAlgorithms sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com\n"
+                "dns 9.9.9.9#dns.quad9.net 2620:fe::fe 1.1.1.1\n"
+                "listen ::ffff:127.0.0.1 and grep -E '^\\[?::ffff:127\\.'\n"
+                "url https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/41e8a94d15d62070b36cf4553a0250717ecf46b8/gpt-oss-20b-MXFP4.gguf\n"
+                "# secretos: generados en el servidor\n")
+        self.assertEqual(kinds(text), [])
+
+    def test_code_is_not_a_secret(self):
+        code = ("const password: this.configService.password;\ntoken = dto.token\n"
+                "apiKey: opts?.[keyName], secret: hashedPassword, password = new_password)\n"
+                "token: [redacted]")
+        self.assertEqual(kinds(code), [])
+        self.assertEqual(kinds("password: correcthorsebatterystaple"),
+                         [("secret", "correcthorsebatterystaple")])  # a long passphrase still counts
+
+    def test_still_detected_next_to_the_exceptions(self):
+        self.assertEqual(kinds("my vps 51.15.20.30 and fe80::1."), [("ip4", "51.15.20.30"), ("ip6", "fe80::1")])
+        self.assertEqual(kinds("password: hunter22hunter"), [("secret", "hunter22hunter")])
+        b64 = "kQ2mPa0vB7nT3yL9wE4rU6iO1sDdZx81/Ab9Cd7Ef5Gh3"
+        self.assertEqual(kinds(f"blob {b64} end")[0][0], "secret")
+
     def test_pseudonym_ranges_are_not_detected_again(self):
         text = "198.18.0.40 2001:db8::1 02:00:00:00:00:01 email1@mail.example.invalid node1.example.invalid"
         self.assertEqual(kinds(text), [])
