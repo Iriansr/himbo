@@ -81,7 +81,7 @@ _SECRET_RES = [
 # key = value / key: value. Only the value is the secret.
 _ASSIGN_RE = re.compile(
     r"(?i)\b[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)s?[\w.-]*"
-    r"[\"']?\s*[:=]\s*[\"']?(?P<v>[^\s\"',;]{6,})"
+    r"[\"']?[ \t]*[:=][ \t]*[\"']?(?P<v>[^\s\"',;`]{6,})"
 )
 _ENTROPY_CAND_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{20,}={0,2}")
 
@@ -187,7 +187,7 @@ def detect(text: str, cfg: DetectorConfig, extra_terms: dict[str, str] | None = 
                 add(m.start(), m.end(), "secret")
         for m in _ASSIGN_RE.finditer(text):
             v = m.group("v")
-            if v[0] in "${<%?*-:" or "example" in v.lower() or "(" in v:
+            if v[0] in "${<%?*-:`" or "example" in v.lower() or "(" in v:
                 continue
             # A single short word is prose ("secretos: generados"), not a password.
             if v.isalpha() and len(v) <= 12:

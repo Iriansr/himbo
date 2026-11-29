@@ -40,6 +40,9 @@ class DetectTest(unittest.TestCase):
                 "apiKey: opts?.[keyName], secret: hashedPassword, password = new_password)\n"
                 "token: [redacted]")
         self.assertEqual(kinds(code), [])
+        # the value must be on the same line, and markdown code is not a value
+        self.assertEqual(kinds("secrets:\n    runs-on: ubuntu-24.04"), [])
+        self.assertEqual(kinds("never reads your credentials: `claude` does"), [])
         self.assertEqual(kinds("password: correcthorsebatterystaple"),
                          [("secret", "correcthorsebatterystaple")])  # a long passphrase still counts
 
