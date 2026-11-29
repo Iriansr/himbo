@@ -6,6 +6,7 @@ Thanks for wanting to help. Issues and pull requests are welcome, in English or 
 
 ```bash
 python3 -m unittest discover -s tests -v    # Python >= 3.11, no dependencies
+HIMBO_E2E=1 python3 -m unittest tests/test_local_claude_e2e.py   # also the real Claude Code against a fake local model
 ln -s ../../scripts/pre-commit .git/hooks/pre-commit
 export HIMBO_DICTIONARY=~/.config/himbo/dictionary.toml
 ```

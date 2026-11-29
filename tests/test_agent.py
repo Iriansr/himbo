@@ -205,7 +205,7 @@ class ClaudeEngineTest(unittest.TestCase):
         self.assertEqual(args[args.index("--tools") + 1], "Read,Glob,Grep,Bash")
         allowed = args[args.index("--allowedTools") + 1: args.index("--disallowedTools")]
         denied = args[args.index("--disallowedTools") + 1: args.index("--append-system-prompt")]
-        self.assertIn("Read(/etc/himbo/**)", denied)
+        self.assertIn("Read(//etc/himbo/**)", denied)  # "//" = absolute in Claude Code rules
         self.assertIn("Bash(journalctl *)", allowed)
         self.assertFalse([a for a in allowed if a.startswith(("Write", "Edit", "Bash(sudo", "Bash(rm"))])
         self.assertNotIn("conclusions only", args[args.index("--append-system-prompt") + 1])

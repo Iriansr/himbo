@@ -89,14 +89,15 @@ DEFAULT_CLAUDE_ALLOW = [
     "Bash(journalctl *)", "Bash(systemctl status *)", "Bash(systemctl --failed *)",
     "Bash(systemctl list-units *)", "Bash(nvidia-smi *)", "Bash(df *)", "Bash(free *)",
     "Bash(uptime)", "Bash(ss -tlnH)", "Bash(ss -tlnp)", "Bash(tailscale status *)",
-    "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(grep *)", "Bash(wc *)",
+    # No cat/head/grep: files are read with Read/Grep/Glob, whose path deny rules hold.
 ]
 # The agent's own key and config are readable by its uid (it needs them): keep them out of reach
 # of the model. Answers for the cloud also pass the secret detector on your machine.
 DEFAULT_CLAUDE_DENY = [
-    "Read(/etc/himbo/**)", "Grep(/etc/himbo/**)", "Glob(/etc/himbo/**)",
+    # In Claude Code rules "/x" is relative to the project; "//x" is an absolute path.
+    "Read(//etc/himbo/**)", "Grep(//etc/himbo/**)", "Glob(//etc/himbo/**)",
     "Bash(cat /etc/himbo*)", "Bash(head /etc/himbo*)", "Bash(tail /etc/himbo*)",
-    "Bash(grep * /etc/himbo*)", "Read(~/.claude/**)",
+    "Bash(grep * /etc/himbo*)", "Read(~/.claude/**)", "Read(~/.claude.json)",
 ]
 
 
