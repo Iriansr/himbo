@@ -3,7 +3,7 @@
 - `--restricted`: no Bash or other code-running tools, no WebFetch, user/project settings
   ignored, file tools confined to the working directory (the mirror).
 - `--settings`: only our hooks (guard, prompt check, audit) and permissions.
-- `--strict-mcp-config`: only our MCP server (local_agent).
+- `--strict-mcp-config`: only our MCP server (local_agent), and only if enabled for the task.
 - Telemetry and error reporting off: error reports can carry paths and snippets.
 
 himbo never reads, copies or forwards the user's Claude credentials: `claude` does that itself.
@@ -31,8 +31,13 @@ addresses in 198.18.0.0/15 or 2001:db8::/32, MACs starting with 02:00:00:00 and 
 are placeholders for real values that are kept on the user's machine. Keep placeholders exactly
 as written (same spelling and case) whenever you refer to them or write them into files; they are
 translated back automatically. Do not try to guess the real values. Only the files in the working
-directory exist for you; for anything that needs the real system (logs, running services, host
+directory exist for you."""
+
+NOTE_WITH_AGENT = """ For anything that needs the real system (logs, running services, host
 configuration), use the local_agent tool and ask it for conclusions rather than raw data."""
+
+NOTE_WITHOUT_AGENT = """ You have no access to the real system: if you need something from it,
+say exactly what you need and the user will provide it."""
 
 PRIVACY_ENV = {
     "DISABLE_TELEMETRY": "1",
@@ -54,7 +59,7 @@ def _hook_cmd(session: Session, name: str) -> str:
 def write_settings(session: Session) -> tuple[Path, Path]:
     settings = {
         "permissions": {
-            "allow": ["mcp__himbo__local_agent"],
+            "allow": ["mcp__himbo__local_agent"] if session.local_agent else [],
             "deny": ["Bash", "WebFetch", "WebSearch", "Agent", "Task"],
         },
         "hooks": {
@@ -63,16 +68,15 @@ def write_settings(session: Session) -> tuple[Path, Path]:
             "UserPromptSubmit": [{"hooks": [{"type": "command", "command": _hook_cmd(session, "prompt")}]}],
         },
     }
-    mcp = {
-        "mcpServers": {
-            "himbo": {
-                "type": "stdio",
-                "command": sys.executable,
-                "args": [*self_command(session)[1:], "mcp"],
-                "env": {"PYTHONPATH": PKG_PARENT},
-            }
+    servers = {}
+    if session.local_agent:
+        servers["himbo"] = {
+            "type": "stdio",
+            "command": sys.executable,
+            "args": [*self_command(session)[1:], "mcp"],
+            "env": {"PYTHONPATH": PKG_PARENT},
         }
-    }
+    mcp = {"mcpServers": servers}
     sp = session.root / "settings.json"
     mp = session.root / "mcp.json"
     _write_private(sp, json.dumps(settings, indent=1))
@@ -88,7 +92,8 @@ def command(cfg: Config, session: Session, prompt: str, interactive: bool) -> li
         "--settings", str(sp),
         "--tools", cfg.cloud.tools,
         "--permission-mode", "acceptEdits",
-        "--append-system-prompt", SYSTEM_NOTE,
+        "--append-system-prompt",
+        SYSTEM_NOTE + (NOTE_WITH_AGENT if session.local_agent else NOTE_WITHOUT_AGENT),
         *cfg.cloud.extra_args,
     ]
     if interactive:

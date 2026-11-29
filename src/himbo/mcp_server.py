@@ -86,10 +86,10 @@ def serve(session_dir: str, stdin=sys.stdin, stdout=sys.stdout) -> int:
                 "serverInfo": {"name": "himbo", "version": "0.1.0"},
             }})
         elif method == "tools/list":
-            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [TOOL]}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [TOOL] if session.local_agent else []}})
         elif method == "tools/call":
             params = msg.get("params") or {}
-            if params.get("name") != TOOL["name"]:
+            if params.get("name") != TOOL["name"] or not session.local_agent:
                 send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}})
                 continue
             task = (params.get("arguments") or {}).get("task", "")

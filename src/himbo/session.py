@@ -30,7 +30,8 @@ class Session:
 
     # -- lifecycle -----------------------------------------------------------------------
     @classmethod
-    def create(cls, config_path: Path | None, dictionary_path: Path | None) -> "Session":
+    def create(cls, config_path: Path | None, dictionary_path: Path | None,
+               local_agent: bool = False) -> "Session":
         # Claude Code sends its working directory to the API. macOS's per-user $TMPDIR has a
         # stable per-user id in it, so prefer the neutral /tmp (the dir itself is 0700).
         base = "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else None
@@ -43,6 +44,8 @@ class Session:
             "created": time.time(),
             "config": str(config_path) if config_path else None,
             "dictionary": str(dictionary_path) if dictionary_path else None,
+            # Off by default: local_agent answers are derived from real (sensitive) data.
+            "local_agent": bool(local_agent),
         }
         _write_private(s.info_path, json.dumps(info))
         _write_private(s.vault_path, Vault().to_json())
@@ -58,6 +61,10 @@ class Session:
     @property
     def info(self) -> dict:
         return json.loads(self.info_path.read_text())
+
+    @property
+    def local_agent(self) -> bool:
+        return bool(self.info.get("local_agent", False))
 
     @property
     def id(self) -> str:

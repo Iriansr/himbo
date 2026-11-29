@@ -82,7 +82,7 @@ Claude can still reason about all of it. When it answers or edits, `user1` turns
 - **🔒 Locked-down Claude Code.** The mirror runs `claude --restricted` (no shell, no web), plus a guard hook that only allows listed tools inside the mirror, and **fails closed** for anything unknown.
 - **🧯 A leak check before sending.** After pseudonymizing, every detector runs again. If anything is still flagged, nothing is sent.
 - **🤝 Two-way delegation.**
-  - Claude can ask your local agent about the real system through an MCP tool, and gets the answer back pseudonymized.
+  - Claude can ask your local agent about the real system through an MCP tool, and gets the answer back pseudonymized. This is **off by default** and enabled per task with `--with-local-agent`.
   - The local agent can ask Claude for help, but only after you see exactly what would be sent.
 - **🕵️ Optional second opinion.** A *local* LLM can flag names and identifiers your dictionary does not know.
 - **📜 Metadata-only audit log.** It records who, when and which files, never the content.
@@ -130,6 +130,7 @@ More ways to use it:
 ```bash
 himbo run -i "let's work on the firewall role" -f roles/firewall   # interactive Claude, inside the mirror
 himbo run --local "summarize today's sshd logs"                     # straight to your local model
+himbo run --with-local-agent "harden sshd" -f roles/ssh             # Claude may ask your local agent
 himbo run --dry-run "…" -f src/                                     # build the mirror, send nothing
 himbo scan --fail --dictionary-only $(git diff --cached --name-only)  # pre-commit guard
 ```
@@ -161,14 +162,14 @@ flowchart LR
 2. **Mirror.** A temporary `0700` directory under `/tmp`, holding pseudonymized copies of the files. Its git history lives outside it, so Claude never sees it.
 3. **Cloud profile.** Your `claude`, started in the mirror with:
    - `--restricted`: code-running tools and web fetch are removed, your user and project settings are ignored, and file tools are confined to the mirror;
-   - `--strict-mcp-config`: only himbo's MCP server;
+   - `--strict-mcp-config`: only himbo's MCP server, and only when you enable `local_agent` for the task;
    - `--settings`: three hooks:
      - **guard**: an allowlist of tools, and paths only inside the mirror; unknown tools are denied;
      - **prompt**: blocks a prompt that contains identifying data and offers the pseudonymized version;
      - **audit**: writes the metadata-only log;
    - telemetry and error reporting turned off.
 4. **Delegation.**
-   - **Claude → local.** Claude calls `local_agent` with placeholders. himbo restores them, runs your agent and pseudonymizes the answer, which is capped and refused if a detector still fires.
+   - **Claude → local** (opt-in, `--with-local-agent`). Claude calls `local_agent` with placeholders. himbo restores them, runs your agent and pseudonymizes the answer, which is capped and refused if a detector still fires.
    - **Local → Claude.** The agent prints `HIMBO_ESCALATE: question`. himbo pseudonymizes it, shows it to you and only sends it if you say yes.
 5. **Patch.** Claude's edits are diffed, the pseudonyms are restored, and `git apply --check` runs against your real tree. You decide whether to apply it.
 
@@ -234,7 +235,7 @@ Honesty is a feature of a privacy tool. Read this before trusting it.
 - **Pseudonymization is not anonymization.** It removes the values it detects. Context, structure or the content itself can still identify you. If something must not leave, mark it `sensitive`: then nothing leaves.
 - **Detectors miss things**: free-text names not in your dictionary, low-entropy secrets with no keyword, formats nobody anticipated. The local LLM pass reduces this; it does not eliminate it.
 - **Anthropic still knows who you are.** It is your account, and Claude Code attaches account details such as your email to requests. himbo hides your data, not your identity.
-- **`local_agent` answers do go to the cloud**, pseudonymized and capped. They are derived from real data: configure your agent to answer with conclusions.
+- **When you enable `local_agent`, its answers go to the cloud**, pseudonymized and capped. Pseudonyms hide values, not facts ("3 failed logins at 03:12"), and they are derived from real data. That is why it is off by default: enable it per task, only when you are fine with that, and configure your agent to answer with conclusions.
 - **Hooks are the second layer.** The first one is that the cloud process only has the mirror. Rerun the tests after upgrading Claude Code.
 - **While a task runs, the mapping is on disk** in a `0700` session directory, which is deleted afterwards (unless you pass `--keep` or `--dry-run`).
 - macOS and Linux only. Early software: the local agent script has not yet been tested against a real local model.

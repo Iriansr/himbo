@@ -53,6 +53,9 @@ class Cloud:
     extra_args: list[str] = field(default_factory=list)
     max_file_bytes: int = 1_000_000
     max_files: int = 500
+    # Let Claude ask the local agent about the real system (answers are derived from real
+    # data, pseudonymized and capped). Off by default; `himbo run --with-local-agent` per task.
+    local_agent: bool = False
 
 
 @dataclass

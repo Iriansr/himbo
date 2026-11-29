@@ -150,7 +150,8 @@ def cmd_run(cfg, a) -> int:
     if route == "local":
         return _run_local(cfg, a, a.task)
 
-    session = Session.create(cfg.path, cfg.dictionary_path)
+    session = Session.create(cfg.path, cfg.dictionary_path,
+                             local_agent=cfg.cloud.local_agent or a.with_local_agent)
     try:
         try:
             with session.vault() as v:
@@ -172,7 +173,8 @@ def cmd_run(cfg, a) -> int:
             return 0
         audit_log({"session": session.id, "event": "cloud_run", "root": str(root),
                    "files": [r for r, _ in m.entries], "bytes": m.bytes_out,
-                   "pseudonyms": n_pseudo, "task_chars": len(task), "interactive": a.interactive})
+                   "pseudonyms": n_pseudo, "task_chars": len(task), "interactive": a.interactive,
+                   "local_agent": session.local_agent})
         try:
             code, out = cloud.run(cfg, session, task, interactive=a.interactive)
         except FileNotFoundError as e:
@@ -232,6 +234,8 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--cloud", action="store_true", help="force the cloud profile (refused if sensitive)")
     g.add_argument("--local", action="store_true", help="force the local profile")
     r.add_argument("-i", "--interactive", action="store_true", help="interactive claude session in the mirror")
+    r.add_argument("--with-local-agent", action="store_true",
+                   help="let Claude ask the local agent (answers derived from real data come back pseudonymized)")
     r.add_argument("-y", "--yes", action="store_true", help="do not ask before sending to the cloud")
     ap = r.add_mutually_exclusive_group()
     ap.add_argument("--apply", action="store_true", default=None, help="apply the resulting patch")

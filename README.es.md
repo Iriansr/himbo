@@ -67,7 +67,7 @@ himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo
   - otro hook bloquea los prompts con datos identificativos.
 - **🧯 Comprobación antes de enviar**: si después de pseudonimizar algún detector sigue saltando, no se envía nada.
 - **🤝 Delegación en los dos sentidos**:
-  - Claude puede preguntar al agente local por MCP, y la respuesta vuelve pseudonimizada.
+  - Claude puede preguntar al agente local por MCP, y la respuesta vuelve pseudonimizada. Viene **desactivado**: se activa en cada tarea con `--with-local-agent`, porque los pseudónimos ocultan valores pero no hechos.
   - El agente local puede pedir ayuda a Claude, pero antes te enseña exactamente qué enviaría.
 - **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
 

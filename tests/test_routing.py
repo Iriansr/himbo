@@ -135,7 +135,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.guard("Read", file_path="a.txt"), 0)
         self.assertEqual(self.guard("Edit", file_path=str(m / "new" / "b.txt")), 0)
         self.assertEqual(self.guard("Glob", pattern="**/*.py"), 0)
-        self.assertEqual(self.guard("mcp__himbo__local_agent", task="x"), 0)
+        self.assertEqual(self.guard("mcp__himbo__local_agent", task="x"), 2)  # off by default
         self.assertEqual(self.guard("Read", file_path="/etc/passwd"), 2)
         self.assertEqual(self.guard("Read", file_path="../../x"), 2)
         self.assertEqual(self.guard("Read", file_path="escape/passwd"), 2)  # symlink out
@@ -146,6 +146,15 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.guard("WebFetch", url="https://x"), 2)
         self.assertEqual(self.guard("SomeFutureTool"), 2)
         self.assertEqual(self.guard("mcp__other__tool"), 2)
+
+    def test_guard_allows_local_agent_only_when_enabled(self):
+        s = Session.create(self.env.config, None, local_agent=True)
+        try:
+            ev = {"tool_name": "mcp__himbo__local_agent", "tool_input": {"task": "x"}, "cwd": str(s.mirror)}
+            self.assertEqual(hooks.guard(s, ev)[0], 0)
+            self.assertEqual(hooks.guard(s, {**ev, "tool_name": "mcp__other__x"})[0], 2)
+        finally:
+            s.destroy()
 
     def test_prompt_hook(self):
         code, msg = hooks.prompt(self.session, {"prompt": "why does user1 fail?"})

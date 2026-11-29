@@ -19,14 +19,15 @@ from himbo.session import Session
 FAKE_CLAUDE = r'''
 import json, os, sys, pathlib
 args = sys.argv[1:]
-log = pathlib.Path(os.environ["FAKE_LOG"])
-with log.open("a") as f:
-    f.write(json.dumps({"args": args, "cwd": os.getcwd(),
-                        "files": {str(p): p.read_text() for p in pathlib.Path(".").rglob("*") if p.is_file()}}) + "\n")
 assert "--restricted" in args and "--strict-mcp-config" in args
 settings = json.load(open(args[args.index("--settings") + 1]))
 assert settings["hooks"]["PreToolUse"]
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+servers = list(json.load(open(args[args.index("--mcp-config") + 1]))["mcpServers"])
+sysnote = args[args.index("--append-system-prompt") + 1]
+with pathlib.Path(os.environ["FAKE_LOG"]).open("a") as f:
+    f.write(json.dumps({"args": args, "cwd": os.getcwd(), "servers": servers,
+                        "allow": settings["permissions"]["allow"], "agent_note": "local_agent" in sysnote,
+                        "files": {str(p): p.read_text() for p in pathlib.Path(".").rglob("*") if p.is_file()}}) + "\n")
 app = pathlib.Path("app.py")
 if app.exists():
     app.write_text(app.read_text().replace("TODO", "fixed for user1 on 198.18.0.40"))
@@ -83,6 +84,13 @@ class E2E(unittest.TestCase):
         self.assertIn('"cloud_run"', audit)
         self.assertNotIn("TODO", audit)
 
+    def test_local_agent_is_off_by_default_and_opt_in_per_task(self):
+        self.env.himbo("run", "fix the TODO", "-f", "app.py", "-y", "--no-apply")
+        self.env.himbo("run", "fix the TODO", "-f", "app.py", "-y", "--no-apply", "--with-local-agent")
+        off, on = self.calls()
+        self.assertEqual((off["servers"], off["allow"], off["agent_note"]), ([], [], False))
+        self.assertEqual((on["servers"], on["allow"], on["agent_note"]), (["himbo"], ["mcp__himbo__local_agent"], True))
+
     def test_sensitive_never_goes_to_cloud(self):
         r = self.env.himbo("run", "check this", "-f", ".env", "--cloud", "-y")
         self.assertEqual(r.returncode, 3)
@@ -135,7 +143,7 @@ class MCPTest(unittest.TestCase):
         self.agent = support.fake_exe(Path(self.fakes.name) / "fake-agent", FAKE_AGENT)
         self.env = support.Env(local_command=[str(self.agent)])
         os.environ["FAKE_AGENT_LOG"] = str(self.env.dir / "agent.log")
-        self.session = Session.create(self.env.config, None)
+        self.session = Session.create(self.env.config, None, local_agent=True)
         with self.session.vault() as v:
             v.pseudonymize("mgarcia casa-srv", self.env.cfg().detectors)
 
@@ -166,6 +174,23 @@ class MCPTest(unittest.TestCase):
         self.assertEqual(text.strip(), "sshd on host1: 3 failed logins for user1 from 198.18.0.77")
         # the local agent received the real values
         self.assertEqual((self.env.dir / "agent.log").read_text(), "HIMBO_CALLER: cloud|why does mgarcia fail on casa-srv?")
+
+    def test_server_offers_nothing_when_not_enabled(self):
+        s = Session.create(self.env.config, None)
+        try:
+            msgs = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "local_agent", "arguments": {"task": "x"}}}]
+            env = {**os.environ, "PYTHONPATH": str(support.SRC)}
+            r = subprocess.run([sys.executable, "-P", "-m", "himbo", "--session", str(s.root), "mcp"],
+                               input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                               capture_output=True, text=True, env=env, timeout=30)
+            out = [json.loads(x) for x in r.stdout.splitlines()]
+            self.assertEqual(out[0]["result"]["tools"], [])
+            self.assertIn("error", out[1])
+            self.assertFalse((self.env.dir / "agent.log").exists())
+        finally:
+            s.destroy()
 
     def test_answer_cap(self):
         cfg = self.env.cfg()

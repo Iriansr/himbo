@@ -69,6 +69,7 @@ tools = "Read,Edit,Write,Glob,Grep"       # built-in tools available in the mirr
 extra_args = []                           # e.g. ["--model", "sonnet"]
 max_file_bytes = 1000000
 max_files = 500
+local_agent = false                       # let Claude ask the local agent; per task: --with-local-agent
 
 [local]
 # The local agent. With SSH, force the command in the server's authorized_keys.

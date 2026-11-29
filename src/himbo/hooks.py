@@ -41,14 +41,18 @@ def guard(session: Session, event: dict) -> tuple[int, str]:
     tool = event.get("tool_name", "")
     args = event.get("tool_input", {}) or {}
     cwd = event.get("cwd") or str(session.mirror)
+    hint = " Ask the local_agent tool for anything on the real system." if session.local_agent else \
+        " Ask the user for anything else you need."
     if tool.startswith(MCP_PREFIX):
-        return 0, ""
+        if session.local_agent:
+            return 0, ""
+        return 2, "himbo: local_agent is not enabled for this task." + hint
     if tool not in SAFE_TOOLS:
-        return 2, f"himbo: tool {tool!r} is not allowed in the cloud profile. Work only with the files in the current directory, or delegate to the local_agent tool."
+        return 2, f"himbo: tool {tool!r} is not allowed in the cloud profile. Work only with the files in the current directory." + hint
     for key in PATH_KEYS:
         v = args.get(key)
         if isinstance(v, str) and v and not _within(v, cwd, session.mirror):
-            return 2, f"himbo: {v} is outside the working directory. Only the files here are available; ask the local_agent tool for anything on the real system."
+            return 2, f"himbo: {v} is outside the working directory. Only the files here are available." + hint
     for key in ("pattern", "glob"):
         v = args.get(key)
         if tool in ("Glob", "Grep") and isinstance(v, str) and (v.startswith(("/", "~")) or ".." in v.split("/")):
