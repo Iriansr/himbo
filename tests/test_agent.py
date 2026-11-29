@@ -149,3 +149,86 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FAKE_LOCAL_CLAUDE = r"""
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ.get("HOME") + "/claude-call.json", "w") as f:
+    json.dump({"args": args, "env": {k: v for k, v in os.environ.items()}}, f)
+if "fail" in args[args.index("-p") + 1]:
+    sys.stderr.write("boom\n"); sys.exit(3)
+print("The GPU is idle and sshd is healthy.")
+"""
+
+
+class ClaudeEngineTest(unittest.TestCase):
+    def setUp(self):
+        import os, tempfile
+        self.home = tempfile.TemporaryDirectory(prefix="himbo-agent-home-")
+        self.bin = support.fake_exe(__import__("pathlib").Path(self.home.name) / "claude", FAKE_LOCAL_CLAUDE)
+        keyf = __import__("pathlib").Path(self.home.name) / "llm.key"
+        keyf.write_text("local-key-123\n")
+        self._env = {k: os.environ.get(k) for k in ("HOME", "ANTHROPIC_API_KEY")}
+        os.environ["HOME"] = self.home.name
+        os.environ["ANTHROPIC_API_KEY"] = "sk-ant-should-never-reach-the-local-agent"
+        self.cfg = agent.from_dict({"engine": "claude", "claude_bin": str(self.bin), "claude_model": "qwen3-coder",
+                                    "claude_key_file": str(keyf)})
+
+    def tearDown(self):
+        import os
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.home.cleanup()
+
+    def call(self):
+        import os
+        with open(os.path.join(self.home.name, "claude-call.json")) as f:
+            return json.load(f)
+
+    def test_runs_claude_code_against_the_local_model_only(self):
+        out = io.StringIO()
+        code = agent.main(self.cfg, stdin=io.StringIO("HIMBO_CALLER: user\nhow is the gpu?"), stdout=out)
+        self.assertEqual(code, 0)
+        self.assertIn("The GPU is idle", out.getvalue())
+        self.assertIn("[himbo agent: claude engine]", out.getvalue())
+        c = self.call()
+        env, args = c["env"], c["args"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:8091")
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "local-key-123")
+        self.assertEqual(env["ANTHROPIC_MODEL"], "qwen3-coder")
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], "1")
+        self.assertNotIn("ANTHROPIC_API_KEY", env)            # a real key never leaks in
+        self.assertEqual(args[args.index("--tools") + 1], "Read,Glob,Grep,Bash")
+        allowed = args[args.index("--allowedTools") + 1: args.index("--disallowedTools")]
+        denied = args[args.index("--disallowedTools") + 1: args.index("--append-system-prompt")]
+        self.assertIn("Read(/etc/himbo/**)", denied)
+        self.assertIn("Bash(journalctl *)", allowed)
+        self.assertFalse([a for a in allowed if a.startswith(("Write", "Edit", "Bash(sudo", "Bash(rm"))])
+        self.assertNotIn("conclusions only", args[args.index("--append-system-prompt") + 1])
+
+    def test_answers_for_the_cloud_are_conclusions_only(self):
+        agent.main(self.cfg, stdin=io.StringIO("HIMBO_CALLER: cloud\nhow is the gpu?"), stdout=io.StringIO())
+        args = self.call()["args"]
+        self.assertIn("Give conclusions only", args[args.index("--append-system-prompt") + 1])
+
+    def test_failures_are_reported(self):
+        code = agent.main(self.cfg, stdin=io.StringIO("please fail"), stdout=io.StringIO())
+        self.assertEqual(code, 1)
+
+    def test_classify_still_uses_the_fast_model(self):
+        m = FakeModel(["CLOUD"])
+        try:
+            cfg = agent.from_dict({"engine": "claude", "claude_bin": "/nonexistent", "url": m.url, "model": "small"})
+            out = io.StringIO()
+            agent.main(cfg, stdin=io.StringIO("HIMBO_CALLER: user\nHIMBO_MODE: classify\nrefactor x"), stdout=out)
+            self.assertEqual(out.getvalue().strip(), "CLOUD")
+        finally:
+            m.close()
+
+    def test_engine_must_be_known(self):
+        with self.assertRaises(ValueError):
+            agent.from_dict({"engine": "gpt"})

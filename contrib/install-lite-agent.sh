@@ -84,6 +84,9 @@ if [[ $UNINSTALL -eq 1 ]]; then
   if id "$AGENT_USER" >/dev/null 2>&1; then userdel -r "$AGENT_USER" 2>/dev/null || userdel "$AGENT_USER"; fi
   rm -rf /opt/himbo "/etc/himbo"
   ok "removed (user, /opt/himbo, /etc/himbo, sshd drop-in, nftables table, unit)"
+  if systemctl list-unit-files himbo-llm.service >/dev/null 2>&1; then
+    printf '   note: the local model (himbo-llm) is still installed: contrib/install-local-claude.sh --uninstall\n'
+  fi
   exit 0
 fi
 
@@ -135,6 +138,11 @@ elif [[ ! -s /etc/himbo/agent.key ]]; then
   read -rs -p "   API key for $URL (empty if none): " k; echo
   ( umask 027; printf '%s\n' "$k" > /etc/himbo/agent.key ); chgrp "$AGENT_USER" /etc/himbo/agent.key
 fi
+# Keep what install-local-claude.sh appended (the claude engine), if anything.
+engine_part=""
+if [[ -f /etc/himbo/agent.toml ]]; then
+  engine_part="$(sed -n '/^# --- engine: install-local-claude.sh ---$/,$p' /etc/himbo/agent.toml)"
+fi
 cat > /etc/himbo/agent.toml <<EOF
 # Managed by himbo contrib/install-lite-agent.sh
 [agent]
@@ -143,6 +151,7 @@ model = "$MODEL"
 key_file = "/etc/himbo/agent.key"
 api_key_env = ""
 EOF
+if [[ -n "$engine_part" ]]; then printf '%s\n' "$engine_part" >> /etc/himbo/agent.toml; fi
 chown root:"$AGENT_USER" /etc/himbo/agent.toml && chmod 0640 /etc/himbo/agent.toml
 FORCED="env PYTHONPATH=/opt/himbo/src $PY -P -m himbo --config /etc/himbo/agent.toml agent"
 ok "installed"
@@ -180,7 +189,12 @@ reload_sshd
 ok "admin ($ADMIN) effective config unchanged; $AGENT_USER: forced command, no tty, no forwarding"
 
 # -- egress -----------------------------------------------------------------------------------
-say "nftables: $AGENT_USER may only reach 127.0.0.1:$PORT"
+# Extra loopback ports added by other installers (install-local-claude.sh adds its model port).
+PORTS="$PORT"
+if [[ -f /etc/himbo/extra-ports ]]; then
+  for p in $(grep -E '^[0-9]+$' /etc/himbo/extra-ports); do PORTS="$PORTS, $p"; done
+fi
+say "nftables: $AGENT_USER may only reach 127.0.0.1:{ $PORTS }"
 cat > "$NFT_FILE" <<EOF
 #!/usr/sbin/nft -f
 # Managed by himbo contrib/install-lite-agent.sh. Own table: other tables are untouched.
@@ -189,7 +203,7 @@ delete table inet $NFT_TABLE
 table inet $NFT_TABLE {
     chain output {
         type filter hook output priority filter; policy accept;
-        meta skuid "$AGENT_USER" oifname "lo" tcp dport $PORT accept
+        meta skuid "$AGENT_USER" oifname "lo" tcp dport { $PORTS } accept
         meta skuid "$AGENT_USER" ct state established,related accept
         meta skuid "$AGENT_USER" limit rate 6/minute log prefix "himbo-agent-drop: " level info
         meta skuid "$AGENT_USER" drop

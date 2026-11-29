@@ -80,6 +80,8 @@ himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo
 - **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
 
 **Cómo se usa:** `himbo` es una herramienta de línea de comandos que usas en lugar de `claude` cuando puede haber datos privados de por medio:
+- `himbo` a secas abre un chat como Claude Code que decide **cada mensaje** al enviarlo: primero tus reglas y, en los casos dudosos, tu modelo local, nunca el de la nube. Claude ve tu árbol pseudonimizado sin los ficheros sensibles, y tú lees las respuestas con tus valores reales.
+- En el servidor, el agente local puede ser también **Claude Code de verdad sobre tu modelo local** (`contrib/install-local-claude.sh`).
 - Cada `himbo run` es una tarea completa: decide la ruta, te enseña lo que se enviaría, te pregunta y te devuelve la respuesta y un parche con tus valores reales para revisarlo.
 - Con `-i` se abre Claude Code interactivo dentro del espejo. Ahí verás pseudónimos (`user1`…) y, al salir, el parche vuelve traducido.
 

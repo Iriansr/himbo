@@ -82,6 +82,23 @@ DEFAULT_CHECKS: dict[str, Check] = {
 
 DEFAULT_SELECTION = ["failed_services", "errors_today", "disk", "memory", "load"]
 
+# What the claude engine may run. Read-only on purpose; the OS fences (no sudo, loopback-only
+# egress) bound the rest. Claude Code checks every part of a compound command against these.
+DEFAULT_CLAUDE_ALLOW = [
+    "Read", "Glob", "Grep",
+    "Bash(journalctl *)", "Bash(systemctl status *)", "Bash(systemctl --failed *)",
+    "Bash(systemctl list-units *)", "Bash(nvidia-smi *)", "Bash(df *)", "Bash(free *)",
+    "Bash(uptime)", "Bash(ss -tlnH)", "Bash(ss -tlnp)", "Bash(tailscale status *)",
+    "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(grep *)", "Bash(wc *)",
+]
+# The agent's own key and config are readable by its uid (it needs them): keep them out of reach
+# of the model. Answers for the cloud also pass the secret detector on your machine.
+DEFAULT_CLAUDE_DENY = [
+    "Read(/etc/himbo/**)", "Grep(/etc/himbo/**)", "Glob(/etc/himbo/**)",
+    "Bash(cat /etc/himbo*)", "Bash(head /etc/himbo*)", "Bash(tail /etc/himbo*)",
+    "Bash(grep * /etc/himbo*)", "Read(~/.claude/**)",
+]
+
 
 @dataclass
 class AgentConfig:
@@ -94,6 +111,18 @@ class AgentConfig:
     max_chars_per_check: int = 2500
     check_timeout: float = 20.0
     checks: dict[str, Check] = field(default_factory=lambda: dict(DEFAULT_CHECKS))
+    # "lite": fixed checks + small model (above). "claude": Claude Code against a local model
+    # (llama-server speaks the Anthropic Messages API), with read-only tools.
+    engine: str = "lite"
+    claude_bin: str = "claude"
+    claude_base_url: str = "http://127.0.0.1:8091"
+    claude_model: str = ""
+    claude_key_file: str = ""
+    claude_max_turns: int = 20
+    claude_timeout: float = 1200.0
+    claude_workdir: str = ""
+    claude_allow: list[str] = field(default_factory=lambda: list(DEFAULT_CLAUDE_ALLOW))
+    claude_deny: list[str] = field(default_factory=lambda: list(DEFAULT_CLAUDE_DENY))
 
     def api_key(self) -> str:
         if self.api_key_env and os.environ.get(self.api_key_env):
@@ -115,6 +144,8 @@ def from_dict(d: dict) -> AgentConfig:
         if not isinstance(c.get("command"), list) or not all(isinstance(x, str) for x in c["command"]):
             raise ValueError(f"agent.checks.{name}.command must be a list of strings (no shell)")
         checks[name] = Check(c["command"], c.get("description", name), list(c.get("keywords", [])))
+    if d.get("engine", "lite") not in ("lite", "claude"):
+        raise ValueError("agent.engine must be 'lite' or 'claude'")
     known = set(AgentConfig.__dataclass_fields__) - {"checks"}
     unknown = set(d) - known
     if unknown:
@@ -234,6 +265,51 @@ def answer(cfg: AgentConfig, task: str, caller: str, results: list[tuple[str, st
     ])
 
 
+CLAUDE_RULES = (
+    "You are the local agent of himbo on this server: Claude Code running on a local model, with "
+    "real, private data. Read only: never change files, services, users or the firewall; you "
+    "cannot use sudo. To propose a change, write a unified diff in a ```diff block for a person "
+    "to review. Be concise and concrete."
+)
+
+
+def run_claude(cfg: AgentConfig, task: str, caller: str) -> str:
+    """Claude Code with a local model. Nothing goes to Anthropic: the base URL is local, the
+    non-essential traffic is off, and the user's firewall only allows loopback."""
+    key = ""
+    if cfg.claude_key_file and Path(cfg.claude_key_file).expanduser().exists():
+        key = Path(cfg.claude_key_file).expanduser().read_text().strip()
+    model = cfg.claude_model or "local"
+    env = {
+        **{k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "USER", "TERM")},
+        "ANTHROPIC_BASE_URL": cfg.claude_base_url,
+        "ANTHROPIC_AUTH_TOKEN": key or "local",
+        "ANTHROPIC_MODEL": model,
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "DISABLE_TELEMETRY": "1",
+        "DISABLE_ERROR_REPORTING": "1",
+        "DISABLE_AUTOUPDATER": "1",
+    }
+    rules = CLAUDE_RULES + (RULES_CLOUD if caller == "cloud" else "")
+    cmd = [cfg.claude_bin, "-p", task,
+           "--tools", "Read,Glob,Grep,Bash",
+           "--allowedTools", *cfg.claude_allow,
+           "--disallowedTools", *cfg.claude_deny,
+           "--append-system-prompt", rules,
+           "--max-turns", str(cfg.claude_max_turns),
+           "--output-format", "text"]
+    workdir = Path(cfg.claude_workdir).expanduser() if cfg.claude_workdir else Path.home()
+    r = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=cfg.claude_timeout)
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout).strip().splitlines()[-3:]
+        raise RuntimeError(f"claude exited with {r.returncode}: " + " | ".join(tail))
+    return r.stdout
+
+
 def read_request(stream) -> tuple[str, str]:
     caller, task, _ = read_request_mode(stream)
     return caller, task
@@ -287,6 +363,17 @@ def main(cfg: AgentConfig, list_only: bool = False, dry_run: bool = False,
         return 2
     if mode == "classify":  # no checks run: only the routing question
         stdout.write(classify(cfg, task) + "\n")
+        return 0
+    if cfg.engine == "claude" and not (list_only or dry_run):
+        try:
+            text = run_claude(cfg, task, caller)
+        except subprocess.TimeoutExpired:
+            print(f"himbo agent: the local Claude Code did not finish in {cfg.claude_timeout:.0f}s", file=sys.stderr)
+            return 1
+        except Exception as e:
+            print(f"himbo agent: {e}", file=sys.stderr)
+            return 1
+        stdout.write(text.rstrip() + "\n\n[himbo agent: claude engine]\n")
         return 0
     names, how = select(cfg, task)
     results = gather(cfg, names)
