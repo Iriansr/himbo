@@ -215,6 +215,11 @@ def detect(text: str, cfg: DetectorConfig, extra_terms: dict[str, str] | None = 
     if cfg.detect_email:
         for m in _EMAIL_RE.finditer(text):
             low = m.group(0).lower()
+            domain = "@" + low.split("@", 1)[1]
+            # user@internal-host (sftp, ssh, git remotes) is not an email: let the host and
+            # the user be detected separately, so the user@host structure survives.
+            if cfg._host_re is not None and cfg._host_re.fullmatch(domain[1:]):
+                continue
             if not low.endswith(PSEUDO_DOMAIN) and not low.endswith(_NOT_EMAIL_DOMAINS):
                 add(m.start(), m.end(), "email")
     if cfg._host_re is not None:

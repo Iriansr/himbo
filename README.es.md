@@ -62,7 +62,8 @@ La explicación completa, con un diagrama de secuencia de cada flujo, está en [
 ```bash
 himbo pseudo config/backup.yml                                    # 👀 lo que vería Claude
 himbo classify "¿por qué falla el backup?" -f scripts/            # 🚦 adónde iría y por qué
-himbo run "haz que el backup reintente si falla" -f scripts/backup.sh   # 🧠 adelante
+himbo run "haz que reintente 3 veces si el NAS no responde" -f scripts/backup.sh   # 🧠 adelante
+himbo run -i "vamos a endurecer el rol del cortafuegos" -f roles/firewall    # 💬 Claude Code interactivo, dentro del espejo
 himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo a tu modelo
 ```
 
@@ -78,7 +79,11 @@ himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo
 - **🏠 Un agente local al que no se puede engañar**: elige diagnósticos de solo lectura por nombre de una lista fija y los resume con un modelo local pequeño; el modelo nunca escribe órdenes. Viene con un instalador que crea un usuario aislado.
 - **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
 
-La documentación completa (instalación, configuración, límites y preguntas frecuentes) está en el [README en inglés](README.md). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.
+**Cómo se usa:** `himbo` es una herramienta de línea de comandos que usas en lugar de `claude` cuando puede haber datos privados de por medio:
+- Cada `himbo run` es una tarea completa: decide la ruta, te enseña lo que se enviaría, te pregunta y te devuelve la respuesta y un parche con tus valores reales para revisarlo.
+- Con `-i` se abre Claude Code interactivo dentro del espejo. Ahí verás pseudónimos (`user1`…) y, al salir, el parche vuelve traducido.
+
+La documentación completa (instalación, uso, configuración, límites y preguntas frecuentes) está en el [README en inglés](README.md#using-himbo). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.
 
 ## Licencia
 

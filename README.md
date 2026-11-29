@@ -20,6 +20,7 @@
 <p align="center">
   <a href="#what-claude-sees">Demo</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#using-himbo">Usage</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-himbo-is-not">Limits</a> ·
   <a href="#faq">FAQ</a> ·
@@ -102,47 +103,110 @@ $EDITOR ~/.config/himbo/dictionary.toml   # the names, users and hosts only you 
 $EDITOR ~/.config/himbo/config.toml       # your paths, and your local agent
 ```
 
-Then:
+Your first three commands, none of which sends anything:
 
 ```bash
-himbo pseudo config/backup.yml                       # 👀 see exactly what Claude would see
-himbo classify "why does the backup fail?" -f scripts/   # 🚦 where it would go, and why
-himbo run "make the backup retry on failure" -f scripts/backup.sh   # 🧠 go
+himbo pseudo scripts/backup.sh                                # 👀 exactly what Claude would see
+himbo classify "make it retry 3 times" -f scripts/backup.sh   # 🚦 where it would go, and why
+himbo run --dry-run "make it retry 3 times" -f scripts/       # 🪞 build the mirror, then stop
 ```
 
+## Using himbo
+
+### The interface
+
+himbo is a **command-line tool**. You use it instead of typing `claude` directly whenever private data could be involved. There is no daemon and no server on your machine: each `himbo run` is one task, from start to finish.
+
+| Command | What it does | Sends anything? |
+|---|---|---|
+| `himbo run "task" -f FILES` | Routes the task. On the cloud route, it runs Claude on the obfuscated mirror and brings back the answer and a patch | Only after showing you what is sent and asking |
+| `himbo run -i "task" -f FILES` | Same, but opens the normal **interactive Claude Code** inside the mirror | Same |
+| `himbo run --local "task"` | Straight to your local agent: real data, real answer, nothing leaves | No (only to your server) |
+| `himbo classify "task" -f FILES` | Shows the route and the tier, and why | No |
+| `himbo pseudo FILE` | Prints the pseudonymized version Claude would see | No |
+| `himbo scan [--fail] FILES` | Lists what would be pseudonymized; `--fail` for a pre-commit hook | No |
+| `himbo agent` | The lite local agent. **It runs on your server** as a forced SSH command; you do not call it directly | n/a |
+
+### A cloud task, start to finish
+
 ```text
+$ himbo run "make it retry 3 times when the NAS is unreachable" -f scripts/backup.sh
 himbo: route=cloud tier=internal
   - 1 file(s), highest tier internal
 
-1 file(s), 812 bytes, 9 pseudonym(s). Task as sent:
-  make the backup retry on failure
+1 file(s), 276 bytes, 6 pseudonym(s). Task as sent:
+  make it retry 3 times when the NAS is unreachable
 
 Send to Claude? [y/N] y
-…Claude works on the mirror…
+
+I wrapped the restic call in a retry loop (3 attempts, 30 s apart) that only
+runs the notification when the backup succeeds. The target is still user1's
+NAS at node1.example.invalid…        ← shown to you as: mgarcia's NAS at nas-salon.tail4e2a.ts.net
 
 Proposed changes (patch at ~/.local/state/himbo/patches/5ebbe43df3cd.patch):
- scripts/backup.sh |    9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
-Apply to ~/code/homelab? [y/N]
+ scripts/backup.sh |   12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+Apply to ~/code/homelab? [y/N] y
+himbo: applied. Review with git diff before committing.
 ```
 
-More ways to use it:
+What happened:
+1. himbo decided the route (here, cloud).
+2. It showed you exactly what would leave, and asked.
+3. Claude worked on `user1` and `node1.example.invalid`.
+4. You got the answer and the patch back with `mgarcia` and your real host.
 
-```bash
-himbo run -i "let's work on the firewall role" -f roles/firewall   # interactive Claude, inside the mirror
-himbo run --local "summarize today's sshd logs"                     # straight to your local model
-himbo run --with-local-agent "harden sshd" -f roles/ssh             # Claude may ask your local agent
-himbo run --dry-run "…" -f src/                                     # build the mirror, send nothing
-himbo scan --fail --dictionary-only $(git diff --cached --name-only)  # pre-commit guard
-```
+If you say no to applying, the patch stays in `~/.local/state/himbo/patches/` and you can apply it later with `git apply <file>`. Use `-y` to skip the "Send?" question in scripts, and `--apply` or `--no-apply` to decide about the patch up front.
 
-A task that touches something sensitive is refused for the cloud, even with `--cloud`:
+### Interactive mode
+
+`himbo run -i "let's harden the firewall role" -f roles/firewall` opens Claude Code as you know it, but inside the mirror:
+
+- **Claude sees and writes placeholders** (`user1`, `198.18.0.40`…), and so do you inside that session. The translation back happens when you exit, in the patch.
+- **If you type a real value**, the prompt hook stops the message before it is sent and offers you the same text with the session's placeholders. Copy that instead.
+- There is no shell and no web, and only the files you passed exist: that is the point.
+- **When you exit** (`/exit` or Ctrl-D), himbo collects the changes and asks whether to apply the restored patch, as in the non-interactive mode.
+
+### Local tasks, refusals and delegation
 
 ```text
-$ himbo run "summarize the logs" -f app.py --cloud
-himbo: refused: this task is sensitive and sensitive data never leaves this machine
-  - sensitive keyword(s): logs
+$ himbo run --local "any failed SSH logins today?"
+himbo: route=local tier=public
+Two failed public-key attempts today, both for a known admin key that is not
+authorized on this server; no other failures.
+
+[himbo agent: checks ssh_log (keywords)]
 ```
+
+A sensitive task never goes to the cloud, not even with `--cloud` (exit code 3):
+
+```text
+$ himbo run "check this" -f .env --cloud
+himbo: refused: this task is sensitive and sensitive data never leaves this machine
+  - file ~/code/homelab/.env: sensitive (rule */.env*)
+```
+
+Let Claude ask your server about the real system, only for this task (see [delegation](docs/architecture.md#4-delegation-and-escalation-the-two-ways-across)):
+
+```bash
+himbo run --with-local-agent "is the GPU power limit in group_vars sensible for the installed card?" -f group_vars/all.yml
+```
+
+### `himbo run` options
+
+| Option | Effect |
+|---|---|
+| `-f FILES` | Files or directories the task needs (directories follow `.gitignore`). Only these end up in the mirror |
+| `--root DIR` | The tree those files belong to (default: the git top level, or the current directory) |
+| `--cloud` / `--local` | Force a route. `--cloud` is still refused for sensitive tasks |
+| `-i` | Interactive Claude Code inside the mirror |
+| `--with-local-agent` | Let Claude ask your local agent for this task (off by default) |
+| `-y` | Do not ask before sending (for scripts) |
+| `--apply` / `--no-apply` | Apply the restored patch without asking, or only save it |
+| `--dry-run` | Build the mirror and stop. Nothing is sent and the local agent is not called |
+| `--keep` | Keep the session directory afterwards. **It contains the mapping**: delete it when you are done |
+
+Exit codes: `0` ok, `1` error (nothing sent if it happened before sending), `3` refused by policy.
 
 ## How it works
 

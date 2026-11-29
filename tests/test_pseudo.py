@@ -98,6 +98,10 @@ class VaultTest(unittest.TestCase):
         self.assertEqual(a, "user1 USER1 User1")
         self.assertEqual(v.pseudonymize("again mgarcia", CFG), "again user1")
 
+    def test_user_at_internal_host_keeps_its_structure(self):
+        p = Vault().pseudonymize("sftp:mgarcia@nas.tail4e2a.ts.net:/backups", CFG)
+        self.assertEqual(p, "sftp:user1@node1.example.invalid:/backups")
+
     def test_emails_and_users_do_not_share_a_pseudonym(self):
         p = Vault().pseudonymize("lucia.p@gmail.com and mgarcia", CFG)
         self.assertEqual(p, "email1@mail.example.invalid and user1")
