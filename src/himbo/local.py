@@ -20,11 +20,11 @@ class LocalError(RuntimeError):
     pass
 
 
-def run(cfg: Config, task: str, caller: str = "user") -> str:
+def run(cfg: Config, task: str, caller: str = "user", mode: str = "answer") -> str:
     if not cfg.local.command:
         raise LocalError("local.command is not configured")
     try:
-        r = subprocess.run(cfg.local.command, input=f"{CALLER} {caller}\n{task}", capture_output=True, text=True,
+        r = subprocess.run(cfg.local.command, input=f"{CALLER} {caller}\n" + ("HIMBO_MODE: classify\n" if mode == "classify" else "") + task, capture_output=True, text=True,
                            timeout=cfg.local.timeout)
     except subprocess.TimeoutExpired:
         raise LocalError(f"the local agent did not answer within {cfg.local.timeout:.0f}s") from None

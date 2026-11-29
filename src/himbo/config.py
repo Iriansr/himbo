@@ -54,9 +54,19 @@ class Cloud:
     extra_args: list[str] = field(default_factory=list)
     max_file_bytes: int = 1_000_000
     max_files: int = 500
+    max_tree_files: int = 5000  # chat: how many file names the lazy mirror may list
     # Let Claude ask the local agent about the real system (answers are derived from real
     # data, pseudonymized and capped). Off by default; `himbo run --with-local-agent` per task.
     local_agent: bool = False
+
+
+@dataclass
+class Chat:
+    # Who decides messages with no keyword or path that settles them:
+    # "local" = the local agent's model (HIMBO_MODE: classify); "rules" = they go to the cloud
+    # (sensitive files are invisible there and every message is pseudonymized and checked);
+    # "auto" = "local" when local.command is set.
+    classifier: str = "auto"
 
 
 @dataclass
@@ -78,6 +88,7 @@ class Config:
     local: Local
     dictionary_path: Path | None = None
     agent: agent_mod.AgentConfig = field(default_factory=agent_mod.AgentConfig)
+    chat: Chat = field(default_factory=Chat)
 
 
 def config_path(explicit: str | None = None) -> Path | None:
@@ -135,7 +146,7 @@ def load(explicit: str | None = None, dictionary: str | None = None) -> Config:
             data = tomllib.load(f)
         base = path.parent
 
-    unknown = set(data) - {"dictionary", "detectors", "policy", "cloud", "local", "agent"}
+    unknown = set(data) - {"dictionary", "detectors", "policy", "cloud", "local", "agent", "chat"}
     if unknown:
         raise ConfigError(f"unknown section(s): {', '.join(sorted(unknown))}")
 
@@ -175,4 +186,7 @@ def load(explicit: str | None = None, dictionary: str | None = None) -> Config:
         agent = agent_mod.from_dict(data.get("agent", {}))
     except (TypeError, ValueError) as e:
         raise ConfigError(str(e)) from None
-    return Config(path, detectors, llm, policy, cloud, local, dict_path, agent)
+    chat = _pick(data.get("chat", {}), Chat, "chat")
+    if chat.classifier not in ("auto", "local", "rules"):
+        raise ConfigError("chat.classifier must be auto, local or rules")
+    return Config(path, detectors, llm, policy, cloud, local, dict_path, agent, chat)

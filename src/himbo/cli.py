@@ -1,5 +1,6 @@
 """himbo: route agent tasks between your Claude subscription and a local model, by policy.
 
+  himbo                          chat like Claude Code; every message is routed when you send it
   himbo run "task" -f FILE...    route, obfuscate, run, and bring back a patch to review
   himbo classify "task" -f ...   show where a task would go and why
   himbo scan [FILE...]           list what would be pseudonymized (--fail for pre-commit)
@@ -48,6 +49,11 @@ def _root(arg: str | None) -> Path:
 
 
 # -- commands ------------------------------------------------------------------------------
+
+def cmd_chat(cfg, a) -> int:
+    from .chat import run as chat_run
+    return chat_run(cfg, _root(a.root), with_local_agent=a.with_local_agent)
+
 
 def cmd_classify(cfg, a) -> int:
     root = _root(a.root)
@@ -229,7 +235,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="config file (default $HIMBO_CONFIG or ~/.config/himbo/config.toml)")
     p.add_argument("--dictionary", help="private dictionary file (overrides the config)")
     p.add_argument("--session", help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="cmd", required=True, metavar="{run,classify,scan,pseudo,agent}")
+    sub = p.add_subparsers(dest="cmd", required=False, metavar="{chat,run,classify,scan,pseudo,agent}")
+
+    ch = sub.add_parser("chat", help="interactive session, routed per message (default with no command)")
+    ch.add_argument("--root", help="tree Claude may see (default: git top level or cwd)")
+    ch.add_argument("--with-local-agent", action="store_true", help="let Claude ask the local agent too")
+    ch.set_defaults(func=cmd_chat)
 
     r = sub.add_parser("run", help="route and run a task")
     r.add_argument("task")
@@ -279,6 +290,8 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
+    if a.cmd is None:  # plain `himbo`: the chat
+        a.cmd, a.func, a.root, a.with_local_agent = "chat", cmd_chat, None, False
     if a.cmd in ("hook", "mcp"):
         if not a.session:
             _err("--session is required")

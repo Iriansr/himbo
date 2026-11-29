@@ -87,18 +87,35 @@ def write_settings(session: Session) -> tuple[Path, Path]:
     return sp, mp
 
 
-def command(cfg: Config, session: Session, prompt: str, interactive: bool) -> list[str]:
+NOTE_LAZY = """ The tree in the working directory is complete as far as you are concerned: files
+may look empty until you read them, which is normal. Some files are deliberately not there."""
+
+
+def _base(cfg: Config, session: Session) -> list[str]:
     sp, mp = write_settings(session)
-    cmd = [
+    note = SYSTEM_NOTE + (NOTE_WITH_AGENT if session.local_agent else NOTE_WITHOUT_AGENT)
+    if session.lazy:
+        note += NOTE_LAZY
+    return [
         cfg.cloud.claude, "--restricted",
         "--strict-mcp-config", "--mcp-config", str(mp),
         "--settings", str(sp),
         "--tools", cfg.cloud.tools,
         "--permission-mode", "acceptEdits",
-        "--append-system-prompt",
-        SYSTEM_NOTE + (NOTE_WITH_AGENT if session.local_agent else NOTE_WITHOUT_AGENT),
+        "--append-system-prompt", note,
         *cfg.cloud.extra_args,
     ]
+
+
+def stream_command(cfg: Config, session: Session, resume: str | None = None) -> list[str]:
+    """One long-lived claude process for the chat: JSON messages in, JSON events out."""
+    cmd = _base(cfg, session) + ["-p", "--input-format", "stream-json",
+                                 "--output-format", "stream-json", "--verbose"]
+    return cmd + (["--resume", resume] if resume else [])
+
+
+def command(cfg: Config, session: Session, prompt: str, interactive: bool) -> list[str]:
+    cmd = _base(cfg, session)
     if interactive:
         return cmd + ([prompt] if prompt else [])
     return cmd + ["-p", prompt, "--output-format", "text"]

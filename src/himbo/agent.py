@@ -26,6 +26,7 @@ from pathlib import Path
 from .detect import strip_accents
 
 CALLER = "HIMBO_CALLER:"
+MODE = "HIMBO_MODE:"  # optional second header line: "classify"
 
 
 @dataclass
@@ -234,6 +235,11 @@ def answer(cfg: AgentConfig, task: str, caller: str, results: list[tuple[str, st
 
 
 def read_request(stream) -> tuple[str, str]:
+    caller, task, _ = read_request_mode(stream)
+    return caller, task
+
+
+def read_request_mode(stream) -> tuple[str, str, str]:
     raw = stream.read(65536)
     first, _, rest = raw.partition("\n")
     if first.startswith(CALLER):
@@ -241,7 +247,32 @@ def read_request(stream) -> tuple[str, str]:
         task = rest
     else:  # no header: a person typed it, the answer is for them
         caller, task = "user", raw
-    return ("cloud" if caller == "cloud" else "user"), task.strip()
+    mode = "answer"
+    second, _, rest2 = task.partition("\n")
+    if second.startswith(MODE):
+        mode = "classify" if second[len(MODE):].strip() == "classify" else "answer"
+        task = rest2
+    return ("cloud" if caller == "cloud" else "user"), task.strip(), mode
+
+
+CLASSIFY = (
+    "You route messages for a privacy tool. Decide whether answering this message needs PRIVATE data "
+    "that only this server has: live system state, logs, users, accounts, secrets, personal data, or "
+    "conversations. Answer LOCAL if it does, or if the message itself contains private data. Answer "
+    "CLOUD if it is about code or configuration files in a repository, or general knowledge. "
+    "Answer with exactly one word: LOCAL or CLOUD."
+)
+
+
+def classify(cfg: AgentConfig, task: str) -> str:
+    """LOCAL or CLOUD. Anything unclear, or any error, is LOCAL: failing safe."""
+    try:
+        answer = chat(cfg, [{"role": "system", "content": CLASSIFY},
+                            {"role": "user", "content": task[:4000]}], max_tokens=5)
+    except Exception:
+        return "LOCAL"
+    words = re.findall(r"[A-Za-z]+", answer.upper())
+    return "CLOUD" if words and words[0] == "CLOUD" else "LOCAL"
 
 
 def main(cfg: AgentConfig, list_only: bool = False, dry_run: bool = False,
@@ -250,10 +281,13 @@ def main(cfg: AgentConfig, list_only: bool = False, dry_run: bool = False,
         for n, c in cfg.checks.items():
             stdout.write(f"{n:18s} {c.description}\n{'':18s} $ {' '.join(c.command)}\n")
         return 0
-    caller, task = read_request(stdin)
+    caller, task, mode = read_request_mode(stdin)
     if not task:
         print("himbo agent: empty task", file=sys.stderr)
         return 2
+    if mode == "classify":  # no checks run: only the routing question
+        stdout.write(classify(cfg, task) + "\n")
+        return 0
     names, how = select(cfg, task)
     results = gather(cfg, names)
     if dry_run:

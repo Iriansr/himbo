@@ -101,17 +101,9 @@ def build(session: Session, cfg: Config, root: Path, files: list[Path], vault: V
         raise MirrorError("sensitive files never leave this machine:\n  " + "\n  ".join(blocked))
     for f in files:
         rel = str(f.relative_to(root))
-        data = f.read_bytes()
-        if len(data) > cfg.cloud.max_file_bytes:
-            m.skipped.append(f"{rel}: larger than cloud.max_file_bytes")
-            continue
-        if b"\0" in data[:8192]:
-            m.skipped.append(f"{rel}: binary")
-            continue
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            m.skipped.append(f"{rel}: not UTF-8")
+        text, why = _read_text(cfg, f)
+        if text is None:
+            m.skipped.append(f"{rel}: {why}")
             continue
         prel = obfuscate(cfg, vault, rel)
         ptext = obfuscate(cfg, vault, text)
@@ -122,10 +114,97 @@ def build(session: Session, cfg: Config, root: Path, files: list[Path], vault: V
         m.entries.append((rel, prel))
         m.bytes_out += len(ptext.encode())
     _gitw(session, "init", "-q")
+    commit(session, "baseline")
+    return m
+
+
+def _read_text(cfg: Config, f: Path) -> tuple[str | None, str]:
+    data = f.read_bytes()
+    if len(data) > cfg.cloud.max_file_bytes:
+        return None, "larger than cloud.max_file_bytes"
+    if b"\0" in data[:8192]:
+        return None, "binary"
+    try:
+        return data.decode("utf-8"), ""
+    except UnicodeDecodeError:
+        return None, "not UTF-8"
+
+
+def commit(session: Session, message: str) -> None:
+    """Record the mirror as it is now: later diffs only show what changed after this."""
     _gitw(session, "add", "-A")
     _gitw(session, "-c", "user.name=himbo", "-c", "user.email=himbo@example.invalid",
-          "commit", "-q", "--allow-empty", "-m", "baseline")
-    return m
+          "commit", "-q", "--allow-empty", "-m", message)
+
+
+# -- lazy mirror (chat) -------------------------------------------------------------------------
+
+def allowed_files(cfg: Config, root: Path) -> tuple[list[Path], int]:
+    """Every regular file under root that may reach the cloud, and how many were hidden."""
+    files, _ = expand(root, ["."])
+    allowed = [f for f in files if path_tier(f, cfg.policy)[0] != "sensitive"]
+    return allowed, len(files) - len(allowed)
+
+
+def build_lazy(session: Session, cfg: Config, root: Path, vault: Vault) -> tuple[int, int]:
+    """The whole allowed tree as empty stubs with pseudonymized names. Sensitive files are not
+    listed at all, so Claude cannot even learn they exist. Contents arrive on demand."""
+    root = root.resolve()
+    files, hidden = allowed_files(cfg, root)
+    if len(files) > cfg.cloud.max_tree_files:
+        raise MirrorError(f"{len(files)} files exceed cloud.max_tree_files={cfg.cloud.max_tree_files}; "
+                          "start the chat in a smaller directory (--root)")
+    index = {}
+    for f in files:
+        rel = str(f.relative_to(root))
+        prel = obfuscate(cfg, vault, rel)
+        dest = session.mirror / prel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.touch()
+        index[prel] = {"real": rel, "done": False}
+    session.write_lazy(index)
+    _gitw(session, "init", "-q")
+    commit(session, "stubs")
+    return len(files), hidden
+
+
+def materialize(session: Session, cfg: Config, vault: Vault, prels: list[str]) -> list[str]:
+    """Fill stubs with their pseudonymized content, re-checking the policy right now.
+    Returns the pseudo paths that were filled."""
+    index = session.read_lazy()
+    root = Path(session.info["root"])
+    filled = []
+    for prel in prels:
+        entry = index.get(prel)
+        if not entry or entry["done"]:
+            continue
+        real = root / entry["real"]
+        dest = session.mirror / prel
+        if real.is_symlink() or not real.is_file() or path_tier(real, cfg.policy)[0] == "sensitive":
+            dest.write_text("[himbo: this file is not available]\n")
+        else:
+            text, why = _read_text(cfg, real)
+            dest.write_text(obfuscate(cfg, vault, text) if text is not None else f"[himbo: not shown, {why}]\n",
+                            encoding="utf-8")
+            os.chmod(dest, real.stat().st_mode & 0o777)
+        entry["done"] = True
+        filled.append(prel)
+    if filled:
+        session.write_lazy(index)
+        commit(session, "materialize")
+    return filled
+
+
+def lazy_under(session: Session, mirror_path: Path) -> list[str]:
+    """Pseudo paths of stubs under a mirror path (a file or a directory)."""
+    try:
+        rel = str(mirror_path.resolve().relative_to(session.mirror.resolve()))
+    except ValueError:
+        return []
+    index = session.read_lazy()
+    if rel in (".", ""):
+        return [p for p, e in index.items() if not e["done"]]
+    return [p for p, e in index.items() if not e["done"] and (p == rel or p.startswith(rel + "/"))]
 
 
 def _gitw(session: Session, *args: str) -> str:

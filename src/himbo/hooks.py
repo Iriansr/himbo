@@ -57,7 +57,36 @@ def guard(session: Session, event: dict) -> tuple[int, str]:
         v = args.get(key)
         if tool in ("Glob", "Grep") and isinstance(v, str) and (v.startswith(("/", "~")) or ".." in v.split("/")):
             return 2, f"himbo: the {key} {v!r} points outside the working directory."
+    if session.lazy:
+        _fill_stubs(session, tool, args, cwd)
     return 0, ""
+
+
+_READS = {"Read", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+def _fill_stubs(session: Session, tool: str, args: dict, cwd: str) -> None:
+    """Lazy mirror: give Claude the pseudonymized content right before it reads or searches."""
+    from . import mirror  # local import: hooks must start fast
+
+    targets: list[Path] = []
+    if tool in _READS:
+        v = args.get("file_path") or args.get("notebook_path")
+        if isinstance(v, str) and v:
+            targets.append(Path(v) if Path(v).is_absolute() else Path(cwd) / v)
+    elif tool == "Grep":
+        v = args.get("path")
+        targets.append((Path(v) if Path(v).is_absolute() else Path(cwd) / v) if isinstance(v, str) and v
+                       else session.mirror)
+    if not targets:
+        return
+    info = session.info
+    cfg = config_mod.load(info["config"], info["dictionary"])
+    with session.vault() as v:
+        prels = [p for t in targets for p in mirror.lazy_under(session, t)]
+        filled = mirror.materialize(session, cfg, v, prels)
+    if filled:
+        audit_log({"session": session.id, "event": "materialize", "files": len(filled), "tool": tool})
 
 
 def prompt(session: Session, event: dict) -> tuple[int, str]:
