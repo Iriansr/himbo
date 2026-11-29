@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# himbo local agent: the forced SSH command on the machine that holds the real data.
+#
+#   ~himbo-agent/.ssh/authorized_keys:
+#     command="/usr/local/bin/himbo-agent",restrict ssh-ed25519 AAAA... you@laptop
+#
+# Reads "HIMBO_CALLER: user|cloud" and then the task on stdin, and prints the answer.
+# It runs Claude Code against a LOCAL model: ANTHROPIC_BASE_URL must point to your endpoint
+# (llama-server or LiteLLM with the Anthropic Messages API). Nothing goes to Anthropic.
+#
+# STATUS: first version, not yet tested against a local model. Review it before use.
+set -euo pipefail
+
+ENV_FILE="${HIMBO_AGENT_ENV:-/etc/himbo-agent/env}"
+if [[ -r "$ENV_FILE" ]]; then
+  set -a; . "$ENV_FILE"; set +a
+fi
+: "${ANTHROPIC_BASE_URL:?set ANTHROPIC_BASE_URL in $ENV_FILE (your local model endpoint)}"
+: "${ANTHROPIC_MODEL:?set ANTHROPIC_MODEL in $ENV_FILE}"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="${ANTHROPIC_DEFAULT_HAIKU_MODEL:-$ANTHROPIC_MODEL}"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="${ANTHROPIC_DEFAULT_SONNET_MODEL:-$ANTHROPIC_MODEL}"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="${ANTHROPIC_DEFAULT_OPUS_MODEL:-$ANTHROPIC_MODEL}"
+# No traffic to Anthropic at all: no telemetry, no error reports, no update checks.
+# Block it in the firewall as well (nftables: meta skuid himbo-agent, allow only the endpoint).
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_AUTOUPDATER=1
+
+# Read-only by default. Add commands with HIMBO_AGENT_ALLOW (space-separated patterns).
+ALLOW=(Read Glob Grep
+  "Bash(journalctl *)" "Bash(systemctl status *)" "Bash(systemctl list-units *)"
+  "Bash(nvidia-smi *)" "Bash(df *)" "Bash(free *)" "Bash(uptime)" "Bash(ss -tlnp)"
+  "Bash(docker ps *)" "Bash(docker logs *)")
+if [[ -n "${HIMBO_AGENT_ALLOW:-}" ]]; then
+  read -r -a extra <<<"$HIMBO_AGENT_ALLOW"; ALLOW+=("${extra[@]}")
+fi
+
+IFS= read -r header || true
+caller="${header#HIMBO_CALLER: }"
+[[ "$caller" == "cloud" ]] || caller="user"
+task="$(head -c 65536)"
+[[ -n "$task" ]] || { echo "himbo-agent: empty task" >&2; exit 2; }
+
+rules="You are the local agent of himbo on this machine. You work with real, private data.
+- Read only. Never change files, services, users or the firewall. To propose a change, write a unified diff in a \`\`\`diff block; a person will review it.
+- If you need a more capable model, add one line 'HIMBO_ESCALATE: <question>' with no private data in it; the user decides whether to send it."
+if [[ "$caller" == "cloud" ]]; then
+  rules+="
+- Your answer goes to a cloud model (pseudonymized). Give conclusions and short summaries only. Never paste raw log lines, configuration files, secrets, keys, password hashes, personal data or conversation content."
+fi
+
+cd "${HIMBO_AGENT_WORKDIR:-$HOME}"
+exec claude -p "$task" \
+  --tools "Read,Glob,Grep,Bash" \
+  --allowedTools "${ALLOW[@]}" \
+  --append-system-prompt "$rules" \
+  --max-turns "${HIMBO_AGENT_MAX_TURNS:-20}" \
+  --output-format text

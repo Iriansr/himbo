@@ -1,0 +1,86 @@
+"""A session: one temporary 0700 directory holding the mirror, its git dir and the vault.
+
+The router, the hooks and the MCP server run as separate processes and share the vault
+through this directory, under an exclusive lock. Deleting the session deletes the mapping.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import shutil
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from .pseudo import Vault
+
+
+class Session:
+    def __init__(self, root: Path):
+        self.root = root
+        self.mirror = root / "mirror"
+        self.gitdir = root / "mirror.git"
+        self.vault_path = root / "vault.json"
+        self.info_path = root / "session.json"
+        self._lock_path = root / "vault.lock"
+
+    # -- lifecycle -----------------------------------------------------------------------
+    @classmethod
+    def create(cls, config_path: Path | None, dictionary_path: Path | None) -> "Session":
+        # Claude Code sends its working directory to the API. macOS's per-user $TMPDIR has a
+        # stable per-user id in it, so prefer the neutral /tmp (the dir itself is 0700).
+        base = "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else None
+        root = Path(tempfile.mkdtemp(prefix="himbo-", dir=base))
+        os.chmod(root, 0o700)
+        s = cls(root)
+        s.mirror.mkdir()
+        info = {
+            "id": uuid.uuid4().hex[:12],
+            "created": time.time(),
+            "config": str(config_path) if config_path else None,
+            "dictionary": str(dictionary_path) if dictionary_path else None,
+        }
+        _write_private(s.info_path, json.dumps(info))
+        _write_private(s.vault_path, Vault().to_json())
+        return s
+
+    @classmethod
+    def open(cls, root: str | Path) -> "Session":
+        s = cls(Path(root))
+        if not s.info_path.exists():
+            raise FileNotFoundError(f"not a himbo session: {root}")
+        return s
+
+    @property
+    def info(self) -> dict:
+        return json.loads(self.info_path.read_text())
+
+    @property
+    def id(self) -> str:
+        return self.info["id"]
+
+    def destroy(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    # -- vault ---------------------------------------------------------------------------
+    @contextlib.contextmanager
+    def vault(self, write: bool = True):
+        """Load the vault under an exclusive lock; save it back on exit if write is set."""
+        with open(self._lock_path, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            v = Vault.from_json(self.vault_path.read_text())
+            yield v
+            if write:
+                _write_private(self.vault_path, v.to_json())
+
+
+def _write_private(path: Path, text: str) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)

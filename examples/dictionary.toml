@@ -1,0 +1,9 @@
+# Example private dictionary. All values are made up.
+# The category name becomes the pseudonym prefix: user1, name1, host1, org1...
+# Accent-free variants are added automatically (Martín -> Martin).
+
+[terms]
+user = ["mgarcia", "lucia"]
+name = ["Martín García", "Lucía"]
+host = ["casa-srv", "nas-salon"]
+org  = ["acme-homelab"]

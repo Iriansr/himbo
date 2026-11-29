@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Refuse commits whose staged changes contain a term from your PRIVATE dictionary.
+# (Secrets are covered by gitleaks in CI.) Install in a clone:
+#   ln -s ../../scripts/pre-commit .git/hooks/pre-commit
+#   export HIMBO_DICTIONARY=~/.config/himbo/dictionary.toml   # in your shell profile
+set -euo pipefail
+: "${HIMBO_DICTIONARY:?pre-commit: set HIMBO_DICTIONARY to your private dictionary}"
+PY="${HIMBO_PYTHON:-}"
+if [[ -z "$PY" ]]; then
+  for c in python3.13 python3.12 python3.11 python3; do
+    if command -v "$c" >/dev/null && "$c" -c 'import tomllib' 2>/dev/null; then PY="$c"; break; fi
+  done
+fi
+[[ -n "$PY" ]] || { echo "pre-commit: need Python >= 3.11 (set HIMBO_PYTHON)" >&2; exit 1; }
+top="$(git rev-parse --show-toplevel)"
+{
+  git diff --cached --no-color -U0 --diff-filter=ACMR | grep '^+' | grep -v '^+++' || true
+  git diff --cached --name-only --diff-filter=ACMR
+  git config user.email   # your commit identity is published too
+} | PYTHONPATH="$top/src" "$PY" -P -m himbo --config /dev/null scan --fail --dictionary-only \
+  || { echo "pre-commit: remove those terms before committing (himbo scan --show to see them)" >&2; exit 1; }

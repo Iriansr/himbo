@@ -1,0 +1,78 @@
+<p align="center">
+  <img src="docs/assets/himbo.svg" width="200" alt="logo de himbo: unas gafas de sol">
+</p>
+
+<h1 align="center">himbo</h1>
+
+<p align="center">
+  <b>Todo el músculo de Claude. Ninguno de tus secretos.</b><br>
+  Un router de privacidad para <a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a>: tu suscripción hace el trabajo pesado sobre una copia pseudonimizada, y tus datos privados se quedan con tus modelos locales.
+</p>
+
+<p align="center"><a href="README.md">English</a> · <a href="LICENSE.md">Licencia</a></p>
+
+---
+
+Tienes un homelab, un servidor para tus amigos o una máquina con un par de GPUs. Quieres la cabeza de Claude ahí, pero no quieres que tus usuarios, IPs, nombres de máquina, contraseñas y logs acaben en el centro de datos de otro.
+
+**himbo** se pone en el umbral y decide, en cada tarea:
+
+- 🧠 **Nube**: tu `claude` y tu suscripción trabajan sobre una **copia pseudonimizada** de solo los ficheros que hacen falta. Los cambios vuelven traducidos a tus valores reales, como un parche que revisas.
+- 🏠 **Local**: lo sensible va a **tu modelo local** con los datos reales y no sale nunca, ni siquiera ofuscado.
+
+> **¿Por qué "himbo"?** Un *himbo* es grande, fuerte, buena gente y felizmente ignorante. Justo lo que quieres de un modelo en la nube trabajando en tu infraestructura: todo el músculo y ni idea de quién eres. 🕶️
+
+## Lo que ve Claude
+
+<table>
+<tr><th>Lo que tienes</th><th>Lo que ve Claude</th></tr>
+<tr><td>
+
+```yaml
+# backup job, owner Lucía (lucia@gmail.com)
+target: nas-salon.tail4e2a.ts.net
+source: mgarcia@192.168.1.40:/home/mgarcia/photos
+gateway: 192.168.1.1
+restic_password: Qm9v7Rk2LxTz8WpA4nVe
+```
+
+</td><td>
+
+```yaml
+# backup job, owner Name1 (email1@mail.example.invalid)
+target: node1.example.invalid
+source: user1@198.18.0.40:/home/user1/photos
+gateway: 198.18.0.1
+restic_password: HIMBO_SECRET_1
+```
+
+</td></tr>
+</table>
+
+Se conserva la estructura: la misma subred, el mismo usuario en todas partes y una contraseña que sigue siendo una contraseña. Así Claude puede razonar, y al volver `user1` se convierte otra vez en `mgarcia`, en tu máquina.
+
+## En corto
+
+```bash
+himbo pseudo config/backup.yml                                    # 👀 lo que vería Claude
+himbo classify "¿por qué falla el backup?" -f scripts/            # 🚦 adónde iría y por qué
+himbo run "haz que el backup reintente si falla" -f scripts/backup.sh   # 🧠 adelante
+himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo a tu modelo
+```
+
+- **🚦 El enrutado es determinista**: nunca lo decide el modelo, porque para clasificar hay que ver el dato.
+- **🔒 Claude solo ve el espejo**:
+  - `--restricted` quita la shell y la web;
+  - un hook bloquea cualquier herramienta que no esté en la lista o cualquier ruta fuera del espejo, y si duda, bloquea;
+  - otro hook bloquea los prompts con datos identificativos.
+- **🧯 Comprobación antes de enviar**: si después de pseudonimizar algún detector sigue saltando, no se envía nada.
+- **🤝 Delegación en los dos sentidos**:
+  - Claude puede preguntar al agente local por MCP, y la respuesta vuelve pseudonimizada.
+  - El agente local puede pedir ayuda a Claude, pero antes te enseña exactamente qué enviaría.
+- **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
+
+La documentación completa (instalación, configuración, límites y preguntas frecuentes) está en el [README en inglés](README.md). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.
+
+## Licencia
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md): uso, modificación y distribución libres para cualquier fin **no comercial**. Para uso comercial, escribe a sopkasr@gmail.com. No está afiliado a Anthropic.

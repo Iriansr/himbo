@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 140" width="320" height="140" role="img" aria-label="himbo: a pair of sunglasses">
+  <title>himbo</title>
+  <defs>
+    <linearGradient id="lens" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <!-- temples -->
+  <path d="M22 48 L6 40" stroke="#f2b705" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <path d="M298 48 L314 40" stroke="#f2b705" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <!-- top bar -->
+  <path d="M20 46 Q160 30 300 46" stroke="#f2b705" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <!-- lenses -->
+  <path d="M24 46 H140 Q146 46 145 54 L138 98 Q134 124 106 124 H62 Q34 124 28 98 L20 56 Q19 46 24 46 Z"
+        fill="url(#lens)" stroke="#f2b705" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M296 46 H180 Q174 46 175 54 L182 98 Q186 124 214 124 H258 Q286 124 292 98 L300 56 Q301 46 296 46 Z"
+        fill="url(#lens)" stroke="#f2b705" stroke-width="7" stroke-linejoin="round"/>
+  <!-- bridge -->
+  <path d="M144 56 Q160 44 176 56" stroke="#f2b705" stroke-width="7" stroke-linecap="round" fill="none"/>
+  <!-- glare -->
+  <path d="M46 62 L70 62 L52 100 L36 100 Z" fill="#ffffff" opacity="0.22"/>
+  <path d="M80 62 L90 62 L72 100 L62 100 Z" fill="#ffffff" opacity="0.14"/>
+  <path d="M202 62 L226 62 L208 100 L192 100 Z" fill="#ffffff" opacity="0.22"/>
+  <path d="M236 62 L246 62 L228 100 L218 100 Z" fill="#ffffff" opacity="0.14"/>
+</svg>

@@ -1,0 +1,78 @@
+# himbo example configuration. Copy to ~/.config/himbo/config.toml and adapt.
+# Everything here is an example: keep your real dictionary and paths out of public repos.
+
+[dictionary]
+# Names, users, hosts... that only you know are identifying. Relative to this file.
+path = "dictionary.toml"
+
+[detectors]
+host_suffixes = [".ts.net", ".lan", ".home.arpa", ".internal"]
+allow = []                    # literal values that are never pseudonymized
+entropy_min_length = 32
+entropy_threshold = 4.5
+
+# Optional second opinion from a LOCAL model (OpenAI-compatible). It only adds terms.
+[detectors.llm]
+enabled = false
+url = "http://127.0.0.1:4001/v1/chat/completions"
+model = "gpt-oss-20b"
+api_key_env = "HIMBO_LLM_KEY"
+required = true               # if enabled and unreachable, nothing is sent
+
+[policy]
+default_tier = "sensitive"    # files that match no rule never leave
+default_route = "local"       # tasks with no files and no sensitive signal
+confirm_cloud = true          # show what is sent and ask first
+
+[policy.keywords]
+sensitive = [
+  "log", "logs", "journal", "journalctl", "auditd", "syslog",
+  "password", "passwords", "contraseña", "contraseñas", "shadow",
+  "secret", "secrets", "secreto", "secretos", ".env",
+  "backup", "backups", "copia de seguridad",
+  "user data", "datos de usuarios", "conversations", "conversaciones", "prompts",
+]
+
+# First match wins: put sensitive rules first. `*` also matches `/`.
+[[policy.paths]]
+glob = "*/.env*"
+tier = "sensitive"
+[[policy.paths]]
+glob = "*/.ssh/*"
+tier = "sensitive"
+[[policy.paths]]
+glob = "*.pem"
+tier = "sensitive"
+[[policy.paths]]
+glob = "*.key"
+tier = "sensitive"
+[[policy.paths]]
+glob = "/etc/shadow*"
+tier = "sensitive"
+[[policy.paths]]
+glob = "/var/log/*"
+tier = "sensitive"
+[[policy.paths]]
+glob = "*/secrets/*"
+tier = "sensitive"
+
+[[policy.paths]]
+glob = "~/code/homelab/*"
+tier = "internal"
+[[policy.paths]]
+glob = "~/code/oss/*"
+tier = "public"
+
+[cloud]
+claude = "claude"                         # your own Claude Code CLI and subscription
+tools = "Read,Edit,Write,Glob,Grep"       # built-in tools available in the mirror
+extra_args = []                           # e.g. ["--model", "sonnet"]
+max_file_bytes = 1000000
+max_files = 500
+
+[local]
+# The local agent. With SSH, force the command in the server's authorized_keys.
+command = ["ssh", "-T", "himbo-agent@server"]
+timeout = 900
+max_output_chars = 20000
+max_answer_to_cloud = 4000

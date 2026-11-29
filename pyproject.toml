@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "himbo"
+version = "0.1.0"
+description = "Route Claude Code tasks by privacy tier: pseudonymized to your subscription, or real data to a local model."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE.md" }
+authors = [{ name = "Irián", email = "sopkasr@gmail.com" }]
+dependencies = []
+classifiers = [
+  "License :: Other/Proprietary License",
+  "Programming Language :: Python :: 3",
+  "Operating System :: POSIX",
+  "Topic :: Security",
+]
+
+[project.urls]
+Source = "https://github.com/Iriansr/himbo"
+
+[project.scripts]
+himbo = "himbo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
