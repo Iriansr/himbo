@@ -84,6 +84,7 @@ Claude can still reason about all of it. When it answers or edits, `user1` turns
 - **🤝 Two-way delegation.**
   - Claude can ask your local agent about the real system through an MCP tool, and gets the answer back pseudonymized. This is **off by default** and enabled per task with `--with-local-agent`.
   - The local agent can ask Claude for help, but only after you see exactly what would be sent.
+- **🏠 A local agent that cannot be talked into anything.** It picks read-only checks by name from a fixed catalog and summarizes them with a small local model. The model never writes a command. It comes with a one-step installer for a fenced-in user.
 - **🕵️ Optional second opinion.** A *local* LLM can flag names and identifiers your dictionary does not know.
 - **📜 Metadata-only audit log.** It records who, when and which files, never the content.
 - **🪶 Zero dependencies.** Python standard library only. There is less supply chain to trust in a privacy tool.
@@ -145,18 +146,9 @@ himbo: refused: this task is sensitive and sensitive data never leaves this mach
 
 ## How it works
 
-```mermaid
-flowchart LR
-  T["himbo run 'task' -f files"] --> P{"policy<br/>paths + keywords"}
-  P -- sensitive --> L["🏠 local agent<br/>real data · your GPU<br/>no internet"]
-  P -- "public / internal" --> M["🪞 mirror<br/>pseudonymized copy<br/>of only those files"]
-  M --> C["🧠 claude --restricted<br/>guard hook · audit hook<br/>prompt check"]
-  C -- "MCP local_agent<br/>(placeholders)" --> L
-  L -- "answer, pseudonymized<br/>and capped" --> C
-  C --> D["diff → restored → git apply --check"]
-  D --> Y["👤 you review and apply"]
-  L --> Y
-```
+<p align="center"><img src="docs/assets/architecture.svg" alt="himbo architecture: your machine, Anthropic and your server, and what crosses between them" width="100%"></p>
+
+The full walkthrough, with sequence diagrams for every flow, is in **[docs/architecture.md](docs/architecture.md)**. In short:
 
 1. **Routing.** Each file gets a tier from glob rules (first match wins; unknown files get `default_tier`). A task's tier is the highest of its files, the paths it mentions and its keywords. Sensitive tasks always run locally.
 2. **Mirror.** A temporary `0700` directory under `/tmp`, holding pseudonymized copies of the files. Its git history lives outside it, so Claude never sees it.
@@ -214,19 +206,39 @@ command = ["ssh", "-T", "himbo-agent@server"]
 
 ### The local agent
 
-`local.command` is anything that reads a task on stdin and prints an answer. The recommended setup is an SSH key restricted to a single forced command on your server:
+`local.command` is anything that reads a task on stdin and prints an answer. The recommended setup is SSH to your server, with a dedicated user whose key can only run the agent. There are two agents:
 
-```text
-# ~himbo-agent/.ssh/authorized_keys
-command="/usr/local/bin/himbo-agent",restrict ssh-ed25519 AAAA… you@laptop
+| | **Lite agent** (`himbo agent`) | **Full agent** ([`contrib/himbo-agent`](contrib/himbo-agent)) |
+|---|---|---|
+| How | Picks read-only checks **by name** from a fixed catalog, runs them without a shell, and asks your model to answer from their output | Claude Code against your local model (`ANTHROPIC_BASE_URL`), with read-only tools |
+| The model can run commands? | **No.** It can only choose check names | Only the read-only allowlist |
+| Model needed | Small: a 3B model on a 2 GB GPU works (OpenAI-compatible API, e.g. OpenWebUI or llama.cpp) | At least 64k context and good tool calling (Qwen3-Coder, gpt-oss) |
+| Status | **Tested on a real server** | First version, not yet tested against a local model |
+
+Install the lite agent on the server in one step (run it with sudo; `--uninstall` reverts everything):
+
+```bash
+sudo contrib/install-lite-agent.sh --pubkey you.pub --model qwen2.5-3b --key-file openwebui.key
 ```
 
-[`contrib/himbo-agent`](contrib/himbo-agent) runs Claude Code against **your local model** (`ANTHROPIC_BASE_URL`), with a read-only toolset and no traffic to Anthropic. When the answer goes back to the cloud, it is told to give conclusions only. Recommended for that user:
-- no sudo, or a read-only allowlist;
-- an nftables rule so it can only reach the model endpoint;
-- changes proposed as diffs, never applied.
+It creates a `himbo-agent` user with no password and no sudo, in `systemd-journal` so it can read logs. Then:
+- **SSH**: your key can only run the agent (forced command, no tty, no forwarding). The installer only keeps the sshd change if an admin's effective config stays byte-for-byte the same.
+- **Firewall**: that user can only reach the model port on loopback.
+- **Verification**: it checks all of the above before finishing.
 
-Give the model room to work: a context of at least 64k tokens and good tool calling (for example Qwen3-Coder or gpt-oss).
+Then point himbo at it:
+
+```toml
+[local]
+command = ["ssh", "-T", "-o", "BatchMode=yes", "himbo-agent@your-server"]
+```
+
+```bash
+$ echo "how is the GPU?" | ssh himbo-agent@your-server     # what himbo does for you
+The GPU is idle: 10 MiB of 2 GiB used, 13 W of a 60–150 W range.
+
+[himbo agent: checks gpu, gpu_processes (keywords)]
+```
 
 ## What himbo is not
 
@@ -238,7 +250,7 @@ Honesty is a feature of a privacy tool. Read this before trusting it.
 - **When you enable `local_agent`, its answers go to the cloud**, pseudonymized and capped. Pseudonyms hide values, not facts ("3 failed logins at 03:12"), and they are derived from real data. That is why it is off by default: enable it per task, only when you are fine with that, and configure your agent to answer with conclusions.
 - **Hooks are the second layer.** The first one is that the cloud process only has the mirror. Rerun the tests after upgrading Claude Code.
 - **While a task runs, the mapping is on disk** in a `0700` session directory, which is deleted afterwards (unless you pass `--keep` or `--dry-run`).
-- macOS and Linux only. Early software: the local agent script has not yet been tested against a real local model.
+- macOS and Linux only, and early software. Tested so far: the cloud side against the real Claude Code CLI, and the lite agent on one real server (Ubuntu 24.04, OpenWebUI, a 3B model). The full Claude Code local agent has not yet been tested against a local model.
 
 ## FAQ
 

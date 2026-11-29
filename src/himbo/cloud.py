@@ -53,7 +53,10 @@ def self_command(session: Session) -> list[str]:
 
 def _hook_cmd(session: Session, name: str) -> str:
     cmd = ["env", f"PYTHONPATH={PKG_PARENT}", *self_command(session), "hook", name]
-    return " ".join(shlex.quote(c) for c in cmd)
+    line = " ".join(shlex.quote(c) for c in cmd)
+    # Claude Code treats exit codes other than 2 as non-blocking errors. If Python cannot even
+    # start (moved package, broken interpreter), a guard must still block: fail closed.
+    return line if name == "audit" else line + " || exit 2"
 
 
 def write_settings(session: Session) -> tuple[Path, Path]:

@@ -21,7 +21,8 @@ import json, os, sys, pathlib
 args = sys.argv[1:]
 assert "--restricted" in args and "--strict-mcp-config" in args
 settings = json.load(open(args[args.index("--settings") + 1]))
-assert settings["hooks"]["PreToolUse"]
+assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith("|| exit 2")
+assert settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("|| exit 2")
 servers = list(json.load(open(args[args.index("--mcp-config") + 1]))["mcpServers"])
 sysnote = args[args.index("--append-system-prompt") + 1]
 with pathlib.Path(os.environ["FAKE_LOG"]).open("a") as f:

@@ -51,6 +51,12 @@ restic_password: HIMBO_SECRET_1
 
 Se conserva la estructura: la misma subred, el mismo usuario en todas partes y una contraseña que sigue siendo una contraseña. Así Claude puede razonar, y al volver `user1` se convierte otra vez en `mgarcia`, en tu máquina.
 
+## Cómo funciona
+
+<p align="center"><img src="docs/assets/architecture.svg" alt="arquitectura de himbo" width="100%"></p>
+
+La explicación completa, con un diagrama de secuencia de cada flujo, está en [docs/architecture.md](docs/architecture.md) (en inglés).
+
 ## En corto
 
 ```bash
@@ -69,6 +75,7 @@ himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo
 - **🤝 Delegación en los dos sentidos**:
   - Claude puede preguntar al agente local por MCP, y la respuesta vuelve pseudonimizada. Viene **desactivado**: se activa en cada tarea con `--with-local-agent`, porque los pseudónimos ocultan valores pero no hechos.
   - El agente local puede pedir ayuda a Claude, pero antes te enseña exactamente qué enviaría.
+- **🏠 Un agente local al que no se puede engañar**: elige diagnósticos de solo lectura por nombre de una lista fija y los resume con un modelo local pequeño; el modelo nunca escribe órdenes. Viene con un instalador que crea un usuario aislado.
 - **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
 
 La documentación completa (instalación, configuración, límites y preguntas frecuentes) está en el [README en inglés](README.md). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.

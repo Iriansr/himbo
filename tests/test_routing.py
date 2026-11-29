@@ -163,6 +163,12 @@ class HookTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("why does user1 fail on 198.18.0.40?", msg)
 
+    def test_guard_blocks_even_if_python_cannot_start(self):
+        from himbo import cloud
+        cmd = cloud._hook_cmd(self.session, "guard").replace(sys.executable, "/nonexistent/python")
+        r = subprocess.run(["/bin/sh", "-c", cmd], input="{}", capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+
     def test_hook_process_blocks_with_exit_2_and_fails_closed(self):
         env = {**os.environ, "PYTHONPATH": str(support.SRC)}
         base = [sys.executable, "-P", "-m", "himbo", "--session", str(self.session.root), "hook", "guard"]
