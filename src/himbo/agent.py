@@ -37,9 +37,9 @@ class Check:
 
 DEFAULT_CHECKS: dict[str, Check] = {
     "gpu": Check(
-        ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,power.limit",
-         "--format=csv"],
-        "GPU model, memory, use, temperature and power",
+        ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,"
+         "power.draw,power.limit,power.default_limit,power.min_limit,power.max_limit", "--format=csv"],
+        "GPU model, memory, use, temperature, power draw and power limits (current, default, min, max)",
         ["gpu", "gpus", "nvidia", "vram", "cuda", "grafica", "tarjeta", "temperatura", "temperature"]),
     "gpu_processes": Check(
         ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv"],
@@ -217,8 +217,10 @@ RULES = (
     "change the system."
 )
 RULES_CLOUD = (
-    " Your answer will be sent to a cloud model. Give conclusions only: no raw log lines, no IP "
-    "addresses, user names, host names, keys or other identifiers. Say 'a user' or 'an address'."
+    " Your answer will be sent to a cloud model. Give conclusions only, without copying raw log "
+    "lines. Do not mention who or where: no user names, IP addresses, host names, emails, keys or "
+    "tokens (write 'a user', 'an address', 'a host' instead). Technical facts are fine and needed: "
+    "hardware and software names, versions, numbers, units, states and service names."
 )
 
 
