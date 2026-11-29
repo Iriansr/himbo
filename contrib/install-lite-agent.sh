@@ -57,7 +57,10 @@ HOME_DIR="/var/lib/$AGENT_USER"
 DROPIN="/etc/ssh/sshd_config.d/60-$AGENT_USER.conf"
 UNIT="/etc/systemd/system/$AGENT_USER-egress.service"
 NFT_FILE="/etc/himbo/$AGENT_USER.nft"
-NFT_TABLE="himbo_${AGENT_USER//-/_}"
+NFT_TABLE="${AGENT_USER//-/_}"
+[[ "$NFT_TABLE" == himbo* ]] || NFT_TABLE="himbo_$NFT_TABLE"
+# Name used by the first installs (0.1): uninstall removes it too.
+LEGACY_NFT_TABLE="himbo_${AGENT_USER//-/_}"
 ADMIN="${SUDO_USER:-root}"
 
 sshd_effective() {  # effective sshd config for a user, as sshd would apply it
@@ -73,6 +76,7 @@ if [[ $UNINSTALL -eq 1 ]]; then
   systemctl disable --now "$(basename "$UNIT")" 2>/dev/null || true
   rm -f "$UNIT"; systemctl daemon-reload
   nft delete table inet "$NFT_TABLE" 2>/dev/null || true
+  nft delete table inet "$LEGACY_NFT_TABLE" 2>/dev/null || true
   if [[ -f "$DROPIN" ]]; then
     rm -f "$DROPIN"
     sshd -t && reload_sshd
