@@ -31,7 +31,7 @@ jobs:
       - name: Unit and end-to-end tests (fake claude, no network)
         run: python -m unittest discover -s tests -v
       - name: Shell syntax
-        run: bash -n contrib/himbo-agent scripts/pre-commit
+        run: bash -n contrib/himbo-agent contrib/install-lite-agent.sh scripts/pre-commit
 
   secrets:
     runs-on: ubuntu-24.04
