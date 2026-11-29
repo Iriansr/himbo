@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import agent as agent_mod
 from .detect import DetectorConfig
 
 TIERS = ("public", "internal", "sensitive")
@@ -76,6 +77,7 @@ class Config:
     cloud: Cloud
     local: Local
     dictionary_path: Path | None = None
+    agent: agent_mod.AgentConfig = field(default_factory=agent_mod.AgentConfig)
 
 
 def config_path(explicit: str | None = None) -> Path | None:
@@ -133,7 +135,7 @@ def load(explicit: str | None = None, dictionary: str | None = None) -> Config:
             data = tomllib.load(f)
         base = path.parent
 
-    unknown = set(data) - {"dictionary", "detectors", "policy", "cloud", "local"}
+    unknown = set(data) - {"dictionary", "detectors", "policy", "cloud", "local", "agent"}
     if unknown:
         raise ConfigError(f"unknown section(s): {', '.join(sorted(unknown))}")
 
@@ -169,4 +171,8 @@ def load(explicit: str | None = None, dictionary: str | None = None) -> Config:
 
     cloud = _pick(data.get("cloud", {}), Cloud, "cloud")
     local = _pick(data.get("local", {}), Local, "local")
-    return Config(path, detectors, llm, policy, cloud, local, dict_path)
+    try:
+        agent = agent_mod.from_dict(data.get("agent", {}))
+    except (TypeError, ValueError) as e:
+        raise ConfigError(str(e)) from None
+    return Config(path, detectors, llm, policy, cloud, local, dict_path, agent)

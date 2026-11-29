@@ -4,6 +4,7 @@
   himbo classify "task" -f ...   show where a task would go and why
   himbo scan [FILE...]           list what would be pseudonymized (--fail for pre-commit)
   himbo pseudo [FILE]            print a pseudonymized version (demo / debugging)
+  himbo agent [--dry-run]        the lite local agent, on the server (task on stdin)
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import sys
 from pathlib import Path
 
 from . import classify, cloud, local, mirror
+from .agent import main as agent_main
 from . import config as config_mod
 from .detect import label
 from .hooks import audit_log
@@ -227,7 +229,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="config file (default $HIMBO_CONFIG or ~/.config/himbo/config.toml)")
     p.add_argument("--dictionary", help="private dictionary file (overrides the config)")
     p.add_argument("--session", help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="cmd", required=True, metavar="{run,classify,scan,pseudo}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{run,classify,scan,pseudo,agent}")
 
     r = sub.add_parser("run", help="route and run a task")
     r.add_argument("task")
@@ -263,6 +265,11 @@ def parser() -> argparse.ArgumentParser:
     ps = sub.add_parser("pseudo", help="print a pseudonymized version of a file or stdin")
     ps.add_argument("path", nargs="?")
     ps.set_defaults(func=cmd_pseudo)
+
+    ag = sub.add_parser("agent", help="lite local agent (runs on the server, task on stdin)")
+    ag.add_argument("--list", action="store_true", help="list the checks it can run")
+    ag.add_argument("--dry-run", action="store_true", help="run the checks and print them, without the model")
+    ag.set_defaults(func=lambda cfg, a: agent_main(cfg.agent, list_only=a.list, dry_run=a.dry_run))
 
     h = sub.add_parser("hook")
     h.add_argument("name", choices=["guard", "prompt", "audit"])
