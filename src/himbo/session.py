@@ -32,7 +32,8 @@ class Session:
     # -- lifecycle -----------------------------------------------------------------------
     @classmethod
     def create(cls, config_path: Path | None, dictionary_path: Path | None,
-               local_agent: bool = False, root: Path | None = None, lazy: bool = False) -> "Session":
+               local_agent: bool = False, root: Path | None = None, lazy: bool = False,
+               bash: bool = False) -> "Session":
         # Claude Code sends its working directory to the API. macOS's per-user $TMPDIR has a
         # stable per-user id in it, so prefer the neutral /tmp (the dir itself is 0700).
         base = "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else None
@@ -50,6 +51,8 @@ class Session:
             # Lazy mirror: the whole allowed tree as empty stubs, filled when Claude reads them.
             "root": str(root) if root else None,
             "lazy": bool(lazy),
+            # Sandboxed Bash (himbo code): commands run in Claude Code's sandbox, in the mirror only.
+            "bash": bool(bash),
         }
         _write_private(s.info_path, json.dumps(info))
         _write_private(s.vault_path, Vault().to_json())
@@ -75,6 +78,10 @@ class Session:
 
     def write_lazy(self, index: dict) -> None:
         _write_private(self.lazy_path, json.dumps(index))
+
+    @property
+    def bash(self) -> bool:
+        return bool(self.info.get("bash", False))
 
     @property
     def local_agent(self) -> bool:

@@ -1,6 +1,7 @@
 """himbo: route agent tasks between your Claude subscription and a local model, by policy.
 
-  himbo                          chat like Claude Code; every message is routed when you send it
+  himbo                          the real Claude Code, in the mirror, behind the himbo proxy
+  himbo chat                     a simpler chat; every message is routed when you send it
   himbo run "task" -f FILE...    route, obfuscate, run, and bring back a patch to review
   himbo classify "task" -f ...   show where a task would go and why
   himbo scan [FILE...]           list what would be pseudonymized (--fail for pre-commit)
@@ -49,6 +50,11 @@ def _root(arg: str | None) -> Path:
 
 
 # -- commands ------------------------------------------------------------------------------
+
+def cmd_code(cfg, a) -> int:
+    from .code import run as code_run
+    return code_run(cfg, _root(a.root), with_local_agent=a.with_local_agent, args=a.claude_args)
+
 
 def cmd_chat(cfg, a) -> int:
     from .chat import run as chat_run
@@ -235,7 +241,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="config file (default $HIMBO_CONFIG or ~/.config/himbo/config.toml)")
     p.add_argument("--dictionary", help="private dictionary file (overrides the config)")
     p.add_argument("--session", help=argparse.SUPPRESS)
-    sub = p.add_subparsers(dest="cmd", required=False, metavar="{chat,run,classify,scan,pseudo,agent}")
+    sub = p.add_subparsers(dest="cmd", required=False, metavar="{code,chat,run,classify,scan,pseudo,agent}")
+
+    co = sub.add_parser("code", help="the real Claude Code in the mirror, behind the himbo proxy (default)")
+    co.add_argument("--root", help="tree Claude may see (default: git top level or cwd)")
+    co.add_argument("--with-local-agent", action="store_true", help="let Claude ask the local agent too")
+    co.add_argument("claude_args", nargs="*", help="extra arguments for claude (after --)")
+    co.set_defaults(func=cmd_code)
 
     ch = sub.add_parser("chat", help="interactive session, routed per message (default with no command)")
     ch.add_argument("--root", help="tree Claude may see (default: git top level or cwd)")
@@ -283,15 +295,15 @@ def parser() -> argparse.ArgumentParser:
     ag.set_defaults(func=lambda cfg, a: agent_main(cfg.agent, list_only=a.list, dry_run=a.dry_run))
 
     h = sub.add_parser("hook")
-    h.add_argument("name", choices=["guard", "prompt", "audit"])
+    h.add_argument("name", choices=["guard", "prompt", "audit", "statusline"])
     sub.add_parser("mcp")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
-    if a.cmd is None:  # plain `himbo`: the chat
-        a.cmd, a.func, a.root, a.with_local_agent = "chat", cmd_chat, None, False
+    if a.cmd is None:  # plain `himbo`: Claude Code behind the proxy
+        a.cmd, a.func, a.root, a.with_local_agent, a.claude_args = "code", cmd_code, None, False, []
     if a.cmd in ("hook", "mcp"):
         if not a.session:
             _err("--session is required")

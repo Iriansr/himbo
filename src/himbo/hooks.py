@@ -24,6 +24,7 @@ SAFE_TOOLS = {
     "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "AskUserQuestion",
     "EnterPlanMode", "ExitPlanMode",
 }
+BASH_TOOLS = {"Bash", "BashOutput", "KillShell", "KillBash"}
 MCP_PREFIX = "mcp__himbo__"
 PATH_KEYS = ("file_path", "path", "notebook_path")
 
@@ -47,6 +48,12 @@ def guard(session: Session, event: dict) -> tuple[int, str]:
         if session.local_agent:
             return 0, ""
         return 2, "himbo: local_agent is not enabled for this task." + hint
+    if tool in BASH_TOOLS and session.bash:
+        # Claude Code's sandbox confines it (mirror only, no network, no escape hatch); the
+        # files it may read must exist with their pseudonymized content first.
+        if session.lazy:
+            _fill_all(session)
+        return 0, ""
     if tool not in SAFE_TOOLS:
         return 2, f"himbo: tool {tool!r} is not allowed in the cloud profile. Work only with the files in the current directory." + hint
     for key in PATH_KEYS:
@@ -63,6 +70,19 @@ def guard(session: Session, event: dict) -> tuple[int, str]:
 
 
 _READS = {"Read", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+def _fill_all(session: Session) -> None:
+    from . import mirror
+    index = session.read_lazy()
+    todo = [p for p, e in index.items() if not e["done"]]
+    if not todo:
+        return
+    info = session.info
+    cfg = config_mod.load(info["config"], info["dictionary"])
+    with session.vault() as v:
+        filled = mirror.materialize(session, cfg, v, todo)
+    audit_log({"session": session.id, "event": "materialize", "files": len(filled), "tool": "Bash"})
 
 
 def _fill_stubs(session: Session, tool: str, args: dict, cwd: str) -> None:
@@ -127,7 +147,25 @@ def audit(session: Session, event: dict) -> tuple[int, str]:
     return 0, ""
 
 
-HOOKS = {"guard": guard, "prompt": prompt, "audit": audit}
+def statusline(session: Session, event: dict) -> tuple[int, str]:
+    try:
+        s = json.loads((session.root / "proxy.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        s = {}
+    route = s.get("route", "-")
+    parts = ["himbo", f"{route}: {s['why']}" if s.get("why") else route]
+    kb = s.get("sent_bytes", 0) / 1024
+    parts.append(f"{kb:.0f} KB sent" if kb >= 1 else "nothing sent")
+    parts.append(f"{s.get('pseudonyms', 0)} pseudonyms")
+    if s.get("changed"):
+        parts.append(f"{s['changed']} file(s) changed")
+    if s.get("blocked"):
+        parts.append(f"{s['blocked']} blocked")
+    sys.stdout.write(" | ".join(parts) + "\n")
+    return 0, ""
+
+
+HOOKS = {"guard": guard, "prompt": prompt, "audit": audit, "statusline": statusline}
 
 
 def main(name: str, session_dir: str) -> int:

@@ -31,7 +31,11 @@ def path_tier(path: str | Path, policy: Policy) -> tuple[str, str]:
     # Each spelling is decided on its own (first matching rule) and the strictest rule wins.
     # The default only applies when no spelling matches any rule.
     results = []
-    for p in sorted({given, os.path.realpath(given)}):
+    spellings = {given, os.path.realpath(given)}
+    for p in list(spellings):  # macOS aliases: /private/var is also /var, /private/tmp is /tmp
+        if p.startswith(("/private/var/", "/private/tmp/", "/private/etc/")):
+            spellings.add(p[len("/private"):])
+    for p in sorted(spellings):
         for rule in policy.paths:
             g = os.path.expanduser(rule.glob)
             if fnmatch.fnmatchcase(p, g) or fnmatch.fnmatchcase(p + "/", g):

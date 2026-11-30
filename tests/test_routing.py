@@ -183,6 +183,13 @@ class HookTest(unittest.TestCase):
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+class MacAliasTest(unittest.TestCase):
+    def test_a_rule_for_var_matches_a_resolved_private_var_path(self):
+        from himbo.classify import path_tier
+        from himbo.config import PathRule, Policy
+        pol = Policy(default_tier="sensitive", paths=[PathRule(glob="/var/folders/x/tree/*", tier="internal")])
+        self.assertEqual(path_tier("/private/var/folders/x/tree/scripts/a.sh", pol)[0], "internal")
+
 
 if __name__ == "__main__":
     unittest.main()

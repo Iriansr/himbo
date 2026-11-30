@@ -55,6 +55,7 @@ class Cloud:
     max_file_bytes: int = 1_000_000
     max_files: int = 500
     max_tree_files: int = 5000  # chat: how many file names the lazy mirror may list
+    upstream: str = "https://api.anthropic.com"  # where the proxy sends cloud requests
     # Let Claude ask the local agent about the real system (answers are derived from real
     # data, pseudonymized and capped). Off by default; `himbo run --with-local-agent` per task.
     local_agent: bool = False

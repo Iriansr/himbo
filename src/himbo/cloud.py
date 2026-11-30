@@ -56,7 +56,7 @@ def _hook_cmd(session: Session, name: str) -> str:
     line = " ".join(shlex.quote(c) for c in cmd)
     # Claude Code treats exit codes other than 2 as non-blocking errors. If Python cannot even
     # start (moved package, broken interpreter), a guard must still block: fail closed.
-    return line if name == "audit" else line + " || exit 2"
+    return line if name in ("audit", "statusline") else line + " || exit 2"
 
 
 def write_settings(session: Session) -> tuple[Path, Path]:
