@@ -1,16 +1,64 @@
 # How himbo works
 
-<p align="center"><img src="assets/architecture.svg" alt="himbo architecture: your machine, Anthropic and your server, and what crosses between them" width="100%"></p>
-
-himbo has three places and three possible crossings. The design rule is simple: **what is not on the cloud side cannot leak from it.** Every other layer (hooks, detectors, firewall) is there in case the first one fails.
+himbo has three places. The design rule is simple: **what is not on the cloud side cannot leak from it.** Every other layer (proxy, hooks, sandbox, detectors, firewall) is there in case the one before it fails.
 
 | Place | What runs there | What it holds |
 |---|---|---|
-| **Your machine** | `himbo` (router), the obfuscated mirror, the vault and your `claude` CLI | Real files, your private dictionary, the pseudonym mapping while a task runs |
-| **Anthropic** | The Claude model | Only what crossed ①: pseudonymized files and task text |
+| **Your machine** | `himbo`, the pseudonymized copy, the vault, the proxy and your `claude` CLI | Real files, your private dictionary, the pseudonym mapping while a session runs |
+| **Anthropic** | The Claude model | Only pseudonymized requests |
 | **Your server** | `himbo agent`, as a dedicated user, and a local model | Real data, logs, the GPU |
 
-## 1. Routing: who decides where a task goes
+There are two ways to work:
+
+- **`himbo`** (the default): the real Claude Code, interactive, in a pseudonymized copy of your whole repository, behind a local proxy that routes every message. Section 0.
+- **`himbo run`**: one task on the files you pass, with a confirmation before anything is sent and no proxy. Sections 1 to 3.
+
+## 0. `himbo`: Claude Code behind the proxy
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You
+    participant C as claude --restricted (in the copy)
+    participant G as guard hook
+    participant P as himbo proxy (127.0.0.1)
+    participant L as local agent (server)
+    participant A as Anthropic
+    U->>C: types a message (real values)
+    C->>P: POST /<secret>/v1/messages
+    P->>P: route the typed message: policy rules, then the local classifier
+    alt local (sensitive, or the classifier says so, or it fails)
+        P->>L: the message, over SSH
+        L-->>P: answer from real data
+        P-->>C: answer, marked as local
+        Note over P: later cloud requests carry a placeholder instead of this exchange
+    else cloud
+        P->>P: pseudonymize system, messages, tool results, tool definitions; refuse images; leak check
+        P->>A: placeholders only
+        A-->>P: streamed answer and tool calls (placeholders)
+        P-->>C: text and reasoning restored while streaming; tool calls unchanged
+        C->>G: Read / Edit / Bash on the copy
+        G-->>C: allowed inside the copy; the file is filled in, pseudonymized, right before it is read
+    end
+    U->>P: /himbo:diff, /himbo:apply (answered locally)
+    P->>U: restored patch, applied to your real tree when you ask
+```
+
+What each piece guarantees:
+
+| Piece | Guarantee | How it is checked |
+|---|---|---|
+| The copy (`/tmp/himbo-*/mirror`, `0700`) | Every allowed file is listed under a pseudonymized name; sensitive files are not listed. Contents are written, pseudonymized and re-checked against the policy, at the moment Claude reads them. No real git history | Tests on the lazy copy, including a file that becomes a symlink to a secret after the session started |
+| `claude --restricted` | Your user and project settings, plugins and MCP servers are ignored; `bypassPermissions` is refused; only the tools himbo names exist | Flags built in one place (`code.command`) |
+| Claude Code's sandbox for Bash | Writes only in the copy; reads of your home, your real tree and himbo's session files denied by the OS; network: strict allowlist, every host denied, so there is no prompt to accept; no unsandboxed fallback | End-to-end test with the real CLI: reading the vault, `curl` and reading the real tree all fail, and the network block must say "deny list" or "not on the allow list", never "user denied" |
+| Guard hook | File tools only inside the copy; unknown tools denied; a crashing hook blocks | Unit tests and mutation checks |
+| Proxy | The only way out: a per-session secret path, only message and token-count requests carry a body, everything pseudonymized and leak-checked, images refused | Unit and HTTP tests, and the end-to-end test that checks that no real value reaches a fake Anthropic API |
+
+The proxy also adds this machine's identifiers to the session dictionary when it starts (your user name, home directory, repository path, temporary directory), because Claude Code writes some of them into its own requests, for example in the sandbox description of the Bash tool.
+
+Reasoning blocks are signed by the API and sent back by Claude Code on the next request. The proxy restores them for display, remembers the exact original, and sends the original back. If it does not have the original, it pseudonymizes the block anyway: a rejected signature is better than a real value leaving.
+
+## 1. Routing: who decides where a task goes (`himbo run`)
 
 Neither the model nor himbo's heuristics decide; **your policy file does**, deterministically:
 
@@ -146,6 +194,7 @@ Delegation is **off by default**. The answer is pseudonymized, but it is *derive
 | Where | What | How long |
 |---|---|---|
 | `/tmp/himbo-*/` (0700) | Mirror, its git dir, the vault (real ⇄ pseudonym) | Deleted when the task ends, unless you pass `--keep` or `--dry-run` |
+| `~/.claude/projects/-private-tmp-himbo-*` | Claude Code's own transcript of a `himbo` session: what you typed and the restored answers, so real values | Until you delete it |
 | `~/.local/state/himbo/audit.jsonl` (0600) | Metadata: when, which files, sizes, which tools, whether local_agent was used. **Never content** | Until you delete it |
 | `~/.local/state/himbo/patches/` (0600) | Restored patches, so you can apply them later | Until you delete them |
 | Server: journal | sshd logs the agent's logins; nftables logs dropped packets as `himbo-agent-drop:` | The system's retention |
