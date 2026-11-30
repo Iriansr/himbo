@@ -1,91 +1,53 @@
 <p align="center">
-  <img src="docs/assets/himbo.svg" width="200" alt="logo de himbo: unas gafas de sol">
+  <img src="docs/assets/himbo-mascot.svg" width="150" alt="mascota de himbo: un personaje pixelado morado con gafas de sol y tableta">
 </p>
 
 <h1 align="center">himbo</h1>
 
 <p align="center">
   <b>Todo el músculo de Claude. Ninguno de tus secretos.</b><br>
-  Un router de privacidad para <a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a>: tu suscripción hace el trabajo pesado sobre una copia pseudonimizada, y tus datos privados se quedan con tus modelos locales.
+  Una capa de privacidad para <a href="https://docs.claude.com/en/docs/claude-code">Claude Code</a>: Claude trabaja sobre una copia pseudonimizada de tus ficheros, y lo privado se queda en tu máquina o va a tu propio modelo local.
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="LICENSE.md">Licencia</a></p>
 
 ---
 
-Tienes un homelab, un servidor para tus amigos o una máquina con un par de GPUs. Quieres la cabeza de Claude ahí, pero no quieres que tus usuarios, IPs, nombres de máquina, contraseñas y logs acaben en el centro de datos de otro.
+Ejecuta `himbo` en lugar de `claude`. Tienes el Claude Code de verdad, con su interfaz, sus comandos y sus atajos, pero:
 
-**himbo** se pone en el umbral y decide, en cada tarea:
+- Claude trabaja en una **copia pseudonimizada** de tu repositorio: para Claude, `mgarcia` es `user1` y `192.168.1.40` es `198.18.0.40`, y los ficheros sensibles ni siquiera están.
+- **Tú lees los valores reales**: las respuestas se traducen mientras llegan.
+- **Cada mensaje se decide por separado**: los que necesitan datos privados los responde tu modelo local y nunca llegan a la nube.
+- **Todo lo que sale pasa por un proxy local**, que vuelve a pseudonimizarlo y lo comprueba antes de enviarlo.
 
-- 🧠 **Nube**: tu `claude` y tu suscripción trabajan sobre una **copia pseudonimizada** de solo los ficheros que hacen falta. Los cambios vuelven traducidos a tus valores reales, como un parche que revisas.
-- 🏠 **Local**: lo sensible va a **tu modelo local** con los datos reales y no sale nunca, ni siquiera ofuscado.
+<p align="center"><img src="docs/assets/screenshots/claude-edits-placeholders.png" width="820" alt="Claude edita la copia pseudonimizada; el diff muestra pseudónimos y la explicación, los valores reales"></p>
 
-> **¿Por qué "himbo"?** Un *himbo* es grande, fuerte, buena gente y felizmente ignorante. Justo lo que quieres de un modelo en la nube trabajando en tu infraestructura: todo el músculo y ni idea de quién eres. 🕶️
+En la captura, Claude edita con pseudónimos (`user2`, `host1`, `node1.example.invalid`), y su explicación te llega con los valores reales. Es una sesión real con datos inventados.
 
 ## Lo que ve Claude
 
-<table>
-<tr><th>Lo que tienes</th><th>Lo que ve Claude</th></tr>
-<tr><td>
+| Lo que tienes | Lo que ve Claude |
+|---|---|
+| `# backup job, owner Lucía (lucia@gmail.com)` | `# backup job, owner Name1 (email1@mail.example.invalid)` |
+| `target: nas-salon.tail4e2a.ts.net` | `target: node1.example.invalid` |
+| `source: mgarcia@192.168.1.40:/home/mgarcia/photos` | `source: user1@198.18.0.40:/home/user1/photos` |
+| `restic_password: Qm9v7Rk2LxTz8WpA4nVe` | `restic_password: HIMBO_SECRET_1` |
 
-```yaml
-# backup job, owner Lucía (lucia@gmail.com)
-target: nas-salon.tail4e2a.ts.net
-source: mgarcia@192.168.1.40:/home/mgarcia/photos
-gateway: 192.168.1.1
-restic_password: Qm9v7Rk2LxTz8WpA4nVe
-```
+Se conserva la estructura: la misma subred, el mismo usuario en todas partes y una contraseña que sigue siendo una contraseña. La correspondencia con los valores reales nunca sale de tu máquina.
 
-</td><td>
+## Dentro de una sesión
 
-```yaml
-# backup job, owner Name1 (email1@mail.example.invalid)
-target: node1.example.invalid
-source: user1@198.18.0.40:/home/user1/photos
-gateway: 198.18.0.1
-restic_password: HIMBO_SECRET_1
-```
+| Comando | Qué hace |
+|---|---|
+| `/himbo:why <mensaje>` | Te dice adónde iría un mensaje y por qué, sin enviarlo |
+| `/himbo:local <mensaje>` | Lo manda solo a tu agente local |
+| `/himbo:cloud <mensaje>` | Lo manda a Claude; si es sensible, se queda en local igualmente |
+| `/himbo:diff` | Los cambios de Claude con tus valores reales |
+| `/himbo:apply` | Aplica esos cambios a tu repositorio |
 
-</td></tr>
-</table>
+Bash funciona dentro del sandbox de Claude Code: solo en la copia y sin red, sin forma de saltárselo desde la sesión.
 
-Se conserva la estructura: la misma subred, el mismo usuario en todas partes y una contraseña que sigue siendo una contraseña. Así Claude puede razonar, y al volver `user1` se convierte otra vez en `mgarcia`, en tu máquina.
-
-## Cómo funciona
-
-<p align="center"><img src="docs/assets/architecture.svg" alt="arquitectura de himbo" width="100%"></p>
-
-La explicación completa, con un diagrama de secuencia de cada flujo, está en [docs/architecture.md](docs/architecture.md) (en inglés).
-
-## En corto
-
-```bash
-himbo pseudo config/backup.yml                                    # 👀 lo que vería Claude
-himbo classify "¿por qué falla el backup?" -f scripts/            # 🚦 adónde iría y por qué
-himbo run "haz que reintente 3 veces si el NAS no responde" -f scripts/backup.sh   # 🧠 adelante
-himbo run -i "vamos a endurecer el rol del cortafuegos" -f roles/firewall    # 💬 Claude Code interactivo, dentro del espejo
-himbo run --local "resume los logs de sshd de hoy"                # 🏠 directo a tu modelo
-```
-
-- **🚦 El enrutado es determinista**: nunca lo decide el modelo, porque para clasificar hay que ver el dato.
-- **🔒 Claude solo ve el espejo**:
-  - `--restricted` quita la shell y la web;
-  - un hook bloquea cualquier herramienta que no esté en la lista o cualquier ruta fuera del espejo, y si duda, bloquea;
-  - otro hook bloquea los prompts con datos identificativos.
-- **🧯 Comprobación antes de enviar**: si después de pseudonimizar algún detector sigue saltando, no se envía nada.
-- **🤝 Delegación en los dos sentidos**:
-  - Claude puede preguntar al agente local por MCP, y la respuesta vuelve pseudonimizada. Viene **desactivado**: se activa en cada tarea con `--with-local-agent`, porque los pseudónimos ocultan valores pero no hechos.
-  - El agente local puede pedir ayuda a Claude, pero antes te enseña exactamente qué enviaría.
-- **🏠 Un agente local al que no se puede engañar**: elige diagnósticos de solo lectura por nombre de una lista fija y los resume con un modelo local pequeño; el modelo nunca escribe órdenes. Viene con un instalador que crea un usuario aislado.
-- **🪶 Sin dependencias**: solo la biblioteca estándar de Python.
-
-**Cómo se usa:** `himbo` es una herramienta de línea de comandos que usas en lugar de `claude` cuando puede haber datos privados de por medio:
-- `himbo` a secas abre un chat como Claude Code que decide **cada mensaje** al enviarlo: primero tus reglas y, en los casos dudosos, tu modelo local, nunca el de la nube. Claude ve tu árbol pseudonimizado sin los ficheros sensibles, y tú lees las respuestas con tus valores reales.
-- En el servidor, el agente local puede ser también **Claude Code de verdad sobre tu modelo local** (`contrib/install-local-claude.sh`).
-- Cada `himbo run` es una tarea completa: decide la ruta, te enseña lo que se enviaría, te pregunta y te devuelve la respuesta y un parche con tus valores reales para revisarlo.
-- Con `-i` se abre Claude Code interactivo dentro del espejo. Ahí verás pseudónimos (`user1`…) y, al salir, el parche vuelve traducido.
-
-La documentación completa (instalación, uso, configuración, límites y preguntas frecuentes) está en el [README en inglés](README.md#using-himbo). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.
+La documentación completa (instalación, funcionamiento, configuración, agente local, límites y preguntas frecuentes) está en el [README en inglés](README.md). **Lee la sección de límites** antes de confiarle nada: pseudonimizar no es anonimizar.
 
 ## Licencia
 
